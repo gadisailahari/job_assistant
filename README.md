@@ -24,7 +24,7 @@ job-assistant/
 | --- | --- | --- |
 | GitHub repo | github.com | free |
 | Railway project (API + Postgres + cron) | railway.com | about $5–20/mo |
-| Anthropic API key | console.anthropic.com | pay per use, a few $/mo personally |
+| AI key: Groq (free) or Anthropic (paid, best writing) | console.groq.com / console.anthropic.com | $0 – a few $/mo |
 | Telegram bot (optional alerts) | @BotFather in Telegram | free |
 | Chrome | your computer | free |
 
@@ -43,7 +43,9 @@ gh repo create job-assistant --private --source=. --push   # or create the repo 
 3. **+ New → Database → PostgreSQL**.
 4. In the API service's **Variables** tab, add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
-   - `ANTHROPIC_API_KEY` = your key
+   - AI: `AI_PROVIDER=groq` + `GROQ_API_KEY` (free), or `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`.
+     Mix them with `AI_PROVIDER_FAST=groq` and `AI_PROVIDER_SMART=anthropic` (free scoring, Claude writing).
+     Gemini (`GEMINI_API_KEY`) and OpenRouter (`OPENROUTER_API_KEY`) work too. `GET /ai` shows what's in use.
    - `APP_API_KEY` = a long random string (`openssl rand -hex 32`)
    - optional: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `MODEL_FAST`, `MODEL_SMART`
 5. **Settings → Networking → Generate Domain**. Check that `https://<domain>/health` returns `{"ok":true}`.

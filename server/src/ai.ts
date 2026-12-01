@@ -1,26 +1,9 @@
-import Anthropic from "@anthropic-ai/sdk";
+import { ask } from "./llm.js";
 import type { FitResult, JobInput, Profile } from "./types.js";
-
-const client = new Anthropic(); // reads ANTHROPIC_API_KEY
-const FAST = process.env.MODEL_FAST ?? "claude-haiku-5-5";
-const SMART = process.env.MODEL_SMART ?? "claude-sonnet-5-5";
 
 const HONESTY =
   "Never invent experience, employers, titles, dates, degrees, certifications, skills or metrics. " +
   "Only rephrase, reorder and emphasize what is in the candidate's resume. If a requirement is not met, do not fake it.";
-
-async function ask(model: string, system: string, user: string, maxTokens: number): Promise<string> {
-  const res = await client.messages.create({
-    model,
-    max_tokens: maxTokens,
-    system,
-    messages: [{ role: "user", content: user }],
-  });
-  return res.content
-    .filter((b): b is Anthropic.TextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("");
-}
 
 function between(text: string, tag: string): string {
   const m = text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
@@ -44,7 +27,7 @@ ${job.description.slice(0, 12000)}
 
 export async function scoreFit(profile: Profile, job: JobInput): Promise<FitResult> {
   const out = await ask(
-    FAST,
+    "fast",
     "You are a strict technical recruiter. Score how well the candidate fits the job. Respond ONLY with JSON.",
     `${candidate(profile)}\n${jobText(job)}
 
@@ -65,7 +48,7 @@ export async function tailor(
   job: JobInput,
 ): Promise<{ resume_md: string; cover_letter: string }> {
   const out = await ask(
-    SMART,
+    "smart",
     `You are an expert resume writer. ${HONESTY}`,
     `${candidate(profile)}\n${jobText(job)}
 
@@ -94,7 +77,7 @@ export async function answerQuestions(
   questions: string[],
 ): Promise<{ question: string; answer: string }[]> {
   const out = await ask(
-    SMART,
+    "smart",
     `You help a candidate answer job application questions in first person. ${HONESTY} Keep answers concise (40-150 words) unless the question asks for more. If the resume doesn't contain the needed fact, answer with "[NEEDS YOUR INPUT: ...]".`,
     `${candidate(profile)}\n${jobText(job)}
 

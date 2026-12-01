@@ -4,6 +4,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { answerQuestions, scoreFit, tailor } from "./ai.js";
 import { migrate, pool } from "./db.js";
+import { describeAi } from "./llm.js";
 import { markdownToPdf, textToPdf } from "./pdf.js";
 import { getJob, getProfile, saveFit, saveProfile, upsertJob } from "./store.js";
 
@@ -24,6 +25,7 @@ app.addHook("onRequest", async (req, reply) => {
 });
 
 app.get("/health", async () => ({ ok: true }));
+app.get("/ai", async () => describeAi()); // which provider/model each task uses
 
 // --- Profile -------------------------------------------------------------------
 app.get("/profile", async () => getProfile());
