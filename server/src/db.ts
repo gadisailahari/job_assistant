@@ -43,6 +43,11 @@ create table if not exists jobs (
 );
 create index if not exists jobs_score_idx on jobs (fit_score desc nulls last);
 
+create table if not exists meta (
+  key text primary key,
+  value text not null
+);
+
 create table if not exists applications (
   id serial primary key,
   job_id int references jobs(id) on delete set null,

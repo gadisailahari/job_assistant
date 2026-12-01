@@ -1,0 +1,80 @@
+// JSearch (RapidAPI): real-time Google for Jobs results, which include listings
+// from LinkedIn, Indeed, Dice, Glassdoor, ZipRecruiter and company career pages.
+// Free plan: 200 requests/month. Each query below costs 1 request.
+import type { JobInput, Profile } from "../types.js";
+
+interface JSearchJob {
+  job_id: string;
+  employer_name?: string;
+  job_title?: string;
+  job_publisher?: string;
+  job_apply_link?: string;
+  job_description?: string;
+  job_city?: string;
+  job_state?: string;
+  job_country?: string;
+  job_is_remote?: boolean;
+  job_posted_at_datetime_utc?: string;
+  job_min_salary?: number | null;
+  job_max_salary?: number | null;
+  job_salary_period?: string | null;
+}
+
+/** Build today's searches: JSEARCH_QUERIES ("q1; q2") if set, else from the profile. */
+export function jsearchQueries(p: Profile): { query: string; remote: boolean }[] {
+  const custom = process.env.JSEARCH_QUERIES;
+  if (custom) {
+    return custom
+      .split(";")
+      .map((q) => q.trim())
+      .filter(Boolean)
+      .map((q) => ({ query: q, remote: /\bremote\b/i.test(q) }));
+  }
+  const max = Number(process.env.JSEARCH_TITLES ?? 3);
+  const titles = (p.data.targetTitles ?? []).slice(0, max);
+  const city = (p.data.locations ?? [])[0] ?? p.data.location ?? "";
+  const out: { query: string; remote: boolean }[] = [];
+  for (const t of titles) {
+    if (city) out.push({ query: `${t} in ${city}`, remote: false });
+    if (p.data.remoteOk) out.push({ query: `${t} remote`, remote: true });
+  }
+  return out;
+}
+
+export async function jsearch(query: string, remote: boolean): Promise<JobInput[]> {
+  const key = process.env.RAPIDAPI_KEY;
+  if (!key) return [];
+  const params = new URLSearchParams({
+    query,
+    page: "1",
+    num_pages: "1",
+    country: "us",
+    date_posted: process.env.JSEARCH_DATE_POSTED ?? "3days",
+  });
+  if (remote) params.set("remote_jobs_only", "true");
+  const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
+    headers: { "x-rapidapi-key": key, "x-rapidapi-host": "jsearch.p.rapidapi.com" },
+  });
+  if (!res.ok) throw new Error(`JSearch HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const body = (await res.json()) as { data?: JSearchJob[] };
+  return (body.data ?? []).map((j) => {
+    const place = [j.job_city, j.job_state].filter(Boolean).join(", ");
+    const salary =
+      j.job_min_salary && j.job_max_salary
+        ? `$${Math.round(j.job_min_salary).toLocaleString()}-$${Math.round(j.job_max_salary).toLocaleString()}${j.job_salary_period ? ` / ${j.job_salary_period.toLowerCase()}` : ""}`
+        : undefined;
+    return {
+      source: "jsearch",
+      external_id: j.job_id,
+      company: j.employer_name ?? "Unknown",
+      title: j.job_title ?? "Untitled",
+      location: [place, j.job_is_remote ? "Remote" : "", j.job_publisher ? `via ${j.job_publisher}` : ""]
+        .filter(Boolean)
+        .join(" · "),
+      url: j.job_apply_link,
+      description: j.job_description ?? "",
+      salary,
+      posted_at: j.job_posted_at_datetime_utc ?? null,
+    };
+  });
+}

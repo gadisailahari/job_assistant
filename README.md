@@ -2,7 +2,7 @@
 
 A personal, self-hosted AI job-application assistant (like Jobright / Simplify, but yours).
 
-- **Daily job search**: pulls new openings from companies you watch (Greenhouse, Lever and Ashby public APIs), filters them by your target titles and locations, scores fit with Claude, and sends strong matches to Telegram.
+- **Daily job search**: pulls new openings from LinkedIn, Indeed, Dice and Glassdoor (via JSearch / Google for Jobs) and from companies you watch (Greenhouse, Lever and Ashby public APIs), filters them by your target titles and locations, scores fit with Claude, and sends strong matches to Telegram.
 - **Chrome extension** (side panel) on any job page:
   - **Analyze fit**: a score out of 10, what matches, and what's missing
   - **Tailor**: a resume and cover letter rewritten for that job, as PDFs
@@ -47,6 +47,7 @@ gh repo create job-assistant --private --source=. --push   # or create the repo 
      Mix them with `AI_PROVIDER_FAST=groq` and `AI_PROVIDER_SMART=anthropic` (free scoring, Claude writing).
      Gemini (`GEMINI_API_KEY`) and OpenRouter (`OPENROUTER_API_KEY`) work too. `GET /ai` shows what's in use.
    - `APP_API_KEY` = a long random string (`openssl rand -hex 32`)
+   - optional: `RAPIDAPI_KEY` (JSearch, for LinkedIn / Indeed / Dice; free 200 requests/month)
    - optional alerts: `WHATSAPP_PHONE` + `CALLMEBOT_APIKEY` (WhatsApp), or `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, `MODEL_FAST`, `MODEL_SMART`
 5. **Settings → Networking → Generate Domain**. Check that `https://<domain>/health` returns `{"ok":true}`.
 6. **Daily search (cron):** add a second service from the same repo (**+ New → GitHub Repo**) with:

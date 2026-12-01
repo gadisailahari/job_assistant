@@ -3,6 +3,7 @@ import { scoreFit } from "./ai.js";
 import { migrate, pool } from "./db.js";
 import { notifyAll } from "./notify.js";
 import { fetchBoard, type Ats } from "./sources/index.js";
+import { jsearch, jsearchQueries } from "./sources/jsearch.js";
 import { getProfile, matchesTargets, saveFit, upsertJob } from "./store.js";
 
 const MAX_SCORE = Number(process.env.MAX_SCORE_PER_RUN ?? 60);
@@ -39,6 +40,42 @@ async function main() {
     }
   }
 
+  // LinkedIn / Indeed / Dice / Glassdoor via JSearch (Google for Jobs).
+  // Runs at most once every 20 hours so test runs don't burn the free 200 requests/month.
+  let searched = 0;
+  if (process.env.RAPIDAPI_KEY) {
+    const { rows: last } = await pool.query("select value from meta where key = 'jsearch_last_run'");
+    const hoursSince = last[0] ? (Date.now() - Date.parse(last[0].value)) / 3.6e6 : Infinity;
+    if (hoursSince < 20 && process.env.JSEARCH_FORCE !== "true") {
+      console.log(`JSearch: skipped (last run ${hoursSince.toFixed(1)}h ago; runs once a day)`);
+    } else {
+      await pool.query(
+        "insert into meta (key, value) values ('jsearch_last_run', $1) on conflict (key) do update set value = excluded.value",
+        [new Date().toISOString()],
+      );
+      for (const q of jsearchQueries(profile)) {
+        try {
+          const jobs = await jsearch(q.query, q.remote);
+          searched++;
+          let n = 0;
+          for (const j of jobs) {
+            if (!matchesTargets(profile, j.title, j.location)) continue;
+            const { id, isNew } = await upsertJob(j);
+            if (isNew) {
+              fresh.push(id);
+              n++;
+            }
+          }
+          console.log(`JSearch "${q.query}": ${jobs.length} results, ${n} new matching`);
+        } catch (e) {
+          console.error(`JSearch "${q.query}" failed:`, (e as Error).message);
+        }
+      }
+    }
+  } else {
+    console.log("JSearch: off (set RAPIDAPI_KEY to search LinkedIn, Indeed and Dice)");
+  }
+
   // Score new jobs (plus any older unscored ones), capped to control API cost.
   const { rows: toScore } = await pool.query(
     "select * from jobs where fit_score is null order by created_at desc limit $1",
@@ -69,7 +106,7 @@ async function main() {
   } else if (process.env.NOTIFY_WHEN_EMPTY !== "false") {
     // A short daily "I ran" note, so you know alerts work. Set NOTIFY_WHEN_EMPTY=false to silence it.
     await notifyAll(
-      `Job Assistant: checked ${companies.length} companies, ${fresh.length} new matching jobs, none scored ${MIN_NOTIFY}+ today.`,
+      `Job Assistant: checked ${companies.length} companies and ${searched} LinkedIn/Indeed/Dice searches. ${fresh.length} new matching jobs, none scored ${MIN_NOTIFY}+ today.`,
     );
   }
 }
