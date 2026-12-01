@@ -75,6 +75,10 @@ async function loadCompanies() {
 
 async function init() {
   const s = await getSettings();
+  const { autoFill } = await chrome.storage.local.get("autoFill");
+  const box = $<HTMLInputElement>("autoFill");
+  box.checked = autoFill !== false;
+  box.addEventListener("change", () => chrome.storage.local.set({ autoFill: box.checked }));
   $("serverUrl").value = s.serverUrl;
   $("apiKey").value = s.apiKey;
   if (s.serverUrl && s.apiKey) {

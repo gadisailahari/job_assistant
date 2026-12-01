@@ -107,6 +107,15 @@ app.get("/ai", async () => describeAi()); // which provider/model each task uses
 
 // --- Profile -------------------------------------------------------------------
 app.get("/profile", async () => getProfile());
+app.get("/profile/resume.pdf", async (_req, reply) => {
+  const p = await getProfile();
+  if (!p.resume_md.trim()) return reply.code(404).send({ error: "No resume saved in your profile yet" });
+  const who = (p.data.name ?? "Candidate").replace(/[^\w]+/g, "_");
+  return reply
+    .header("content-type", "application/pdf")
+    .header("content-disposition", `inline; filename="${who}_Resume.pdf"`)
+    .send(Buffer.from(await markdownToPdf(p.resume_md)));
+});
 app.put("/profile", async (req) => {
   const body = z
     .object({ data: z.record(z.any()).optional(), resume_md: z.string().optional() })
@@ -199,6 +208,23 @@ app.get("/applications", async () =>
      order by a.created_at desc`,
   )).rows,
 );
+
+/** Find the application for a page the user is on (matched on the job URL, ignoring the query string). */
+app.get<{ Querystring: { url?: string } }>("/applications/lookup", async (req) => {
+  const raw = req.query.url ?? "";
+  const base = raw.split(/[?#]/)[0].replace(/\/(apply|application)\/?$/, "").replace(/\/+$/, "");
+  if (!base) return { application: null };
+  const { rows } = await pool.query(
+    `select a.id, a.company, a.title, a.cover_letter, a.answers from applications a
+     left join jobs j on j.id = a.job_id
+     where coalesce(a.url, j.url, '') <> ''
+       and (rtrim(split_part(coalesce(a.url, j.url), '?', 1), '/') = $1
+            or $2 like rtrim(split_part(coalesce(a.url, j.url), '?', 1), '/') || '%')
+     order by a.created_at desc limit 1`,
+    [base, raw],
+  );
+  return { application: rows[0] ?? null };
+});
 
 app.get<{ Params: { id: string } }>("/applications/:id", async (req, reply) => {
   const { rows } = await pool.query("select * from applications where id = $1", [Number(req.params.id)]);
