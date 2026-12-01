@@ -1,6 +1,15 @@
 # Job Assistant
 
+![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white) ![Fastify](https://img.shields.io/badge/Fastify-000?logo=fastify&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white) ![Chrome MV3](https://img.shields.io/badge/Chrome%20Extension-MV3-4285F4?logo=googlechrome&logoColor=white) ![CI](https://github.com/gadisailahari/job_assistant/actions/workflows/ci.yml/badge.svg)
+
 A personal, self-hosted AI job-application assistant (like Jobright / Simplify, but yours).
+
+**At a glance**
+- **Full-stack TypeScript:** Fastify API + scheduled worker on Railway, PostgreSQL, and a Manifest V3 Chrome extension built with WXT.
+- **Multi-provider LLM layer:** Claude, Groq, Gemini or OpenRouter, with a cheap "fast" model for scoring and a stronger "smart" model for writing.
+- **Grounded generation:** the AI may only reword and reorder the real resume; missing facts come back as `[NEEDS YOUR INPUT]` instead of being invented.
+- **Human in the loop by design:** it drafts and autofills, but never submits an application.
+- **CI:** GitHub Actions builds the server and the extension and publishes the extension zip on every push.
 
 - **Daily job search**: pulls new openings from LinkedIn, Indeed, Dice and Glassdoor (via JSearch / Google for Jobs) and from companies you watch (Greenhouse, Lever and Ashby public APIs), filters them by your target titles and locations, scores fit with Claude, and sends strong matches to Telegram.
 - **Web dashboard** at `https://<your-domain>/app` (phone or laptop): match feed with fit scores, Approve & tailor / Skip, application tracker with status, PDFs, notes and follow-up reminders, profile editor.
