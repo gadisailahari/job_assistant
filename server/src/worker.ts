@@ -12,8 +12,13 @@ const MIN_NOTIFY = Number(process.env.MIN_NOTIFY_SCORE ?? 7);
 async function main() {
   await migrate();
   const profile = await getProfile();
+  if (process.env.NOTIFY_TEST === "true") {
+    console.log("NOTIFY_TEST: sending a test alert");
+    await notifyAll("✅ Job Assistant test: WhatsApp alerts are working.");
+  }
   if (!profile.resume_md.trim()) {
     console.log("No resume in profile yet; set it in the extension options first.");
+    await notifyAll("Job Assistant: no resume saved in your profile yet, so no jobs were searched.");
     return;
   }
   const { rows: companies } = await pool.query<{ name: string; ats: Ats; board_token: string }>(

@@ -19,9 +19,12 @@ export async function telegram(text: string): Promise<void> {
 
 /** WhatsApp via CallMeBot (free, personal use). Needs WHATSAPP_PHONE (+countrycode) and CALLMEBOT_APIKEY. */
 export async function whatsapp(text: string): Promise<void> {
-  const phone = process.env.WHATSAPP_PHONE;
-  const apikey = process.env.CALLMEBOT_APIKEY;
-  if (!phone || !apikey) return;
+  const phone = process.env.WHATSAPP_PHONE?.replace(/[^\d+]/g, "");
+  const apikey = process.env.CALLMEBOT_APIKEY?.trim();
+  if (!phone || !apikey) {
+    console.log("WhatsApp: off (set WHATSAPP_PHONE and CALLMEBOT_APIKEY on this service)");
+    return;
+  }
   // Keep each message short; the free gateway is happiest with small texts.
   const chunks: string[] = [];
   let cur = "";
@@ -37,7 +40,9 @@ export async function whatsapp(text: string): Promise<void> {
       `https://api.callmebot.com/whatsapp.php?phone=${encodeURIComponent(phone)}` +
       `&text=${encodeURIComponent(chunk)}&apikey=${encodeURIComponent(apikey)}`;
     const res = await fetch(url);
-    if (!res.ok) console.error("WhatsApp (CallMeBot) error", res.status, (await res.text()).slice(0, 200));
+    // CallMeBot answers with a short HTML/text note even on errors, so always log it.
+    const note = (await res.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+    console.log(`WhatsApp (CallMeBot) -> HTTP ${res.status}: ${note}`);
     await new Promise((r) => setTimeout(r, 3000)); // be gentle with the free service
   }
 }
