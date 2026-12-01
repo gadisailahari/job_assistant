@@ -47,7 +47,8 @@ gh repo create job-assistant --private --source=. --push   # or create the repo 
    - AI: `AI_PROVIDER=groq` + `GROQ_API_KEY` (free), or `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`.
      Mix them with `AI_PROVIDER_FAST=groq` and `AI_PROVIDER_SMART=anthropic` (free scoring, Claude writing).
      Gemini (`GEMINI_API_KEY`) and OpenRouter (`OPENROUTER_API_KEY`) work too. `GET /ai` shows what's in use.
-   - `APP_API_KEY` = a long random string (`openssl rand -hex 32`)
+   - `APP_API_KEY` = a long random string (`openssl rand -hex 32`), used by the Chrome extension
+   - `DASHBOARD_USER` / `DASHBOARD_PASSWORD` = your sign-in for the web dashboard at `/app`
    - optional: `APIFY_TOKEN` (or `RAPIDAPI_KEY`) for JSearch: LinkedIn / Indeed / Dice
    - optional alerts: `WHATSAPP_PHONE` + `CALLMEBOT_APIKEY` (WhatsApp), or `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, `MODEL_FAST`, `MODEL_SMART`
 5. **Settings → Networking → Generate Domain**. Check that `https://<domain>/health` returns `{"ok":true}`.

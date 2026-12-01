@@ -1,6 +1,6 @@
 import cors from "@fastify/cors";
 import Fastify, { type FastifyReply } from "fastify";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { answerQuestions, scoreFit, tailor } from "./ai.js";
@@ -9,7 +9,8 @@ import { describeAi } from "./llm.js";
 import { markdownToPdf, textToPdf } from "./pdf.js";
 import { getJob, getProfile, saveFit, saveProfile, upsertJob } from "./store.js";
 
-const app = Fastify({ logger: true, bodyLimit: 2 * 1024 * 1024 });
+// trustProxy: Railway sits in front, so req.ip comes from X-Forwarded-For.
+const app = Fastify({ logger: true, bodyLimit: 2 * 1024 * 1024, trustProxy: true });
 await app.register(cors, { origin: true });
 
 // --- Auth: every route except /health needs the x-api-key header -------------
@@ -18,12 +19,66 @@ if (API_KEY.length < 16) {
   console.error("APP_API_KEY must be set to a random string of at least 16 characters");
   process.exit(1);
 }
-const keyHash = createHash("sha256").update(API_KEY).digest();
+const sha = (v: string) => createHash("sha256").update(v).digest();
+const keyHash = sha(API_KEY);
+const same = (a: string, bHash: Buffer) => timingSafeEqual(sha(a), bHash);
+
+// --- Dashboard login: DASHBOARD_USER + DASHBOARD_PASSWORD -> signed session token (30 days) ---
+const DASH_USER = process.env.DASHBOARD_USER ?? "";
+const DASH_PASS = process.env.DASHBOARD_PASSWORD ?? "";
+const SESSION_DAYS = 30;
+const sign = (payload: string) => createHmac("sha256", API_KEY).update(payload).digest("base64url");
+function makeToken(user: string): string {
+  const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + SESSION_DAYS * 864e5 })).toString("base64url");
+  return `${payload}.${sign(payload)}`;
+}
+function validToken(token: string): boolean {
+  const [payload, sig] = token.split(".");
+  if (!payload || !sig) return false;
+  const expected = sign(payload);
+  if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;
+  try {
+    const { exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
+    return typeof exp === "number" && exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+// Slow down password guessing: 5 wrong tries per IP -> locked for 15 minutes.
+const failures = new Map<string, { n: number; until: number }>();
+
 app.addHook("onRequest", async (req, reply) => {
   const path = req.url.split("?")[0];
-  if (path === "/health" || path === "/" || path === "/app" || req.method === "OPTIONS") return;
-  const given = createHash("sha256").update(String(req.headers["x-api-key"] ?? "")).digest();
-  if (!timingSafeEqual(given, keyHash)) return reply.code(401).send({ error: "unauthorized" });
+  if (["/health", "/", "/app", "/login"].includes(path) || req.method === "OPTIONS") return;
+  const key = String(req.headers["x-api-key"] ?? "");
+  if (key && same(key, keyHash)) return; // Chrome extension / scripts
+  const auth = String(req.headers.authorization ?? "");
+  if (auth.startsWith("Bearer ") && validToken(auth.slice(7))) return; // dashboard session
+  return reply.code(401).send({ error: "unauthorized" });
+});
+
+app.post("/login", async (req, reply) => {
+  const ip = req.ip;
+  const f = failures.get(ip);
+  if (f && f.until > Date.now()) {
+    return reply.code(429).send({ error: "Too many wrong attempts. Try again in 15 minutes." });
+  }
+  const b = z.object({ username: z.string(), password: z.string() }).parse(req.body);
+  if (!DASH_USER || !DASH_PASS) {
+    return reply.code(400).send({ error: "Login isn't set up: add DASHBOARD_USER and DASHBOARD_PASSWORD in Railway." });
+  }
+  const ok =
+    timingSafeEqual(sha(b.username.trim().toLowerCase()), sha(DASH_USER.trim().toLowerCase())) &&
+    timingSafeEqual(sha(b.password), sha(DASH_PASS));
+  if (!ok) {
+    const lockExpired = f !== undefined && f.until > 0 && f.until <= Date.now();
+    const n = (lockExpired ? 0 : (f?.n ?? 0)) + 1;
+    failures.set(ip, { n, until: n >= 5 ? Date.now() + 15 * 60_000 : 0 });
+    return reply.code(401).send({ error: "Wrong username or password." });
+  }
+  failures.delete(ip);
+  return { token: makeToken(DASH_USER), days: SESSION_DAYS };
 });
 
 app.get("/health", async () => ({ ok: true }));

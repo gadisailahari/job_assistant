@@ -69,6 +69,7 @@
     padding: 10px 16px; border-radius: 10px; font-weight: 600; z-index: 20; max-width: 90vw; }
   .toast.err { background: var(--bad); color: #fff; }
   .login { max-width: 420px; margin: 12vh auto; }
+  @media (max-width: 460px) { .login { margin: 10vh 16px; } }
   .login input { width: 100%; margin: 10px 0; }
   .hidden { display: none !important; }
   .drawer { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 8px; }
@@ -78,11 +79,19 @@
 <body>
 
 <section id="login" class="login card hidden">
-  <h2 style="margin-top:0">Job Assistant</h2>
-  <p class="hint">Enter your <b>APP_API_KEY</b> (the same one the Chrome extension uses). It's stored only in this browser.</p>
-  <input id="keyInput" type="password" placeholder="APP_API_KEY" autocomplete="current-password" />
-  <button id="loginBtn" class="btn primary">Open dashboard</button>
+  <h2 style="margin-top:0">Job <span style="color:var(--brand)">Assistant</span></h2>
+  <form id="loginForm" autocomplete="on">
+    <label class="f" for="userInput">Username</label>
+    <input id="userInput" name="username" autocomplete="username" autocapitalize="none" required />
+    <label class="f" for="passInput">Password</label>
+    <input id="passInput" name="password" type="password" autocomplete="current-password" required />
+    <button id="loginBtn" class="btn primary" type="submit" style="width:100%;justify-content:center;margin-top:8px">Sign in</button>
+  </form>
   <p id="loginErr" class="hint" style="color:var(--bad)"></p>
+  <details style="margin-top:8px"><summary class="hint">Sign in with API key instead</summary>
+    <input id="keyInput" type="password" placeholder="APP_API_KEY" autocomplete="off" />
+    <button id="keyBtn" class="btn soft" type="button">Use API key</button>
+  </details>
 </section>
 
 <div id="appShell" class="hidden">
@@ -129,8 +138,10 @@
 <script>
 (() => {
   const KEY = "jobAssistantKey";
+  const TOKEN = "jobAssistantSession";
   const STATUSES = ["To apply", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"];
   let apiKey = localStorage.getItem(KEY) || "";
+  let session = localStorage.getItem(TOKEN) || "";
   let minScore = Number(localStorage.getItem("minScore") || 7);
   let statusFilter = "Active";
 
@@ -155,10 +166,13 @@
   async function api(path, method = "GET", body) {
     const res = await fetch(path, {
       method,
-      headers: { "x-api-key": apiKey, ...(body ? { "content-type": "application/json" } : {}) },
+      headers: {
+        ...(session ? { authorization: "Bearer " + session } : apiKey ? { "x-api-key": apiKey } : {}),
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (res.status === 401) { showLogin("That key didn't work."); throw new Error("unauthorized"); }
+    if (res.status === 401) { signOut("Please sign in again."); throw new Error("unauthorized"); }
     if (!res.ok) {
       let m = res.status + " " + res.statusText;
       try { const j = await res.json(); m = typeof j.error === "string" ? j.error : JSON.stringify(j.error); } catch {}
@@ -196,13 +210,35 @@
     $("appShell").classList.remove("hidden");
     await Promise.all([loadStats(), loadMatches()]);
   }
-  $("loginBtn").onclick = async () => {
-    apiKey = $("keyInput").value.trim();
+  function signOut(msg) {
+    localStorage.removeItem(TOKEN); localStorage.removeItem(KEY);
+    session = ""; apiKey = "";
+    showLogin(msg);
+  }
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("loginErr").textContent = "";
+    const btn = $("loginBtn"); btn.disabled = true;
+    try {
+      const res = await fetch("/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: $("userInput").value, password: $("passInput").value }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof j.error === "string" ? j.error : "Sign-in failed");
+      session = j.token; localStorage.setItem(TOKEN, session);
+      $("passInput").value = "";
+      start();
+    } catch (err) { $("loginErr").textContent = err.message; }
+    finally { btn.disabled = false; }
+  });
+  $("keyBtn").onclick = async () => {
+    session = ""; apiKey = $("keyInput").value.trim();
     try { await json("/stats"); localStorage.setItem(KEY, apiKey); start(); }
     catch (e) { if (e.message !== "unauthorized") $("loginErr").textContent = e.message; }
   };
-  $("keyInput").addEventListener("keydown", (e) => e.key === "Enter" && $("loginBtn").click());
-  $("logout").onclick = () => { localStorage.removeItem(KEY); apiKey = ""; showLogin(); };
+  $("logout").onclick = () => signOut();
 
   // ---------- tabs ----------
   document.querySelectorAll("nav button").forEach((b) =>
@@ -367,7 +403,7 @@
   });
 
   // ---------- boot ----------
-  if (apiKey) start().catch(() => {}); else showLogin();
+  if (session || apiKey) start().catch(() => {}); else showLogin();
 })();
 </script>
 </body>
