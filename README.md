@@ -39,7 +39,7 @@ gh repo create job-assistant --private --source=. --push   # or create the repo 
 ## 2. Deploy on Railway
 
 1. **New Project → Deploy from GitHub repo →** pick `job-assistant`.
-2. In the service's **Settings → Source**, set **Root Directory** to `/server`. Railway then reads `server/railway.json`, builds with `npm run build`, and starts with `npm start`.
+2. In the service's **Settings → Source**, set **Root Directory** to `/server`. Railway builds with `npm run build` and starts with `npm start` (the default). Optionally set **Settings → Deploy → Healthcheck Path** to `/health`.
 3. **+ New → Database → PostgreSQL**.
 4. In the API service's **Variables** tab, add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
