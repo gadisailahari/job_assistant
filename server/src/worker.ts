@@ -14,11 +14,11 @@ async function main() {
   const profile = await getProfile();
   if (process.env.NOTIFY_TEST === "true") {
     console.log("NOTIFY_TEST: sending a test alert");
-    await notifyAll("✅ Job Assistant test: WhatsApp alerts are working.");
+    await notifyAll("✅ Luna test: WhatsApp alerts are working.");
   }
   if (!profile.resume_md.trim()) {
     console.log("No resume in profile yet; set it in the extension options first.");
-    await notifyAll("Job Assistant: no resume saved in your profile yet, so no jobs were searched.");
+    await notifyAll("🌙 Luna: no resume saved in your profile yet, so no jobs were searched.");
     return;
   }
   const { rows: companies } = await pool.query<{ name: string; ats: Ats; board_token: string }>(
@@ -103,7 +103,7 @@ async function main() {
   console.log(`${fresh.length} new jobs, ${top.length} strong matches`);
   if (top.length) {
     await notifyAll(
-      `🎯 ${top.length} new job matches\n\n` +
+      `🌙 Luna found ${top.length} new job matches\n\n` +
         top
           .map((j) => `${j.fit_score}/10 · ${j.title} @ ${j.company}\n${j.location ?? ""}\n${j.fit_summary}\n${j.url}`)
           .join("\n\n"),
@@ -111,7 +111,7 @@ async function main() {
   } else if (process.env.NOTIFY_WHEN_EMPTY !== "false") {
     // A short daily "I ran" note, so you know alerts work. Set NOTIFY_WHEN_EMPTY=false to silence it.
     await notifyAll(
-      `Job Assistant: checked ${companies.length} companies and ${searched} LinkedIn/Indeed/Dice searches. ${fresh.length} new matching jobs, none scored ${MIN_NOTIFY}+ today.`,
+      `🌙 Luna: checked ${companies.length} companies and ${searched} LinkedIn/Indeed/Dice searches. ${fresh.length} new matching jobs, none scored ${MIN_NOTIFY}+ today.`,
     );
   }
 }

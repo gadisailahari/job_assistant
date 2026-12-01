@@ -1,4 +1,4 @@
-# Job Assistant
+# Luna: personal job assistant
 
 A personal, self-hosted AI job-application assistant (like Jobright / Simplify, but yours).
 
