@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#4c1d95" />
+<title>Job Assistant</title>
+<style>
+  :root {
+    --bg: #f6f5fb; --card: #fff; --ink: #1c1830; --muted: #6b6785; --line: #e7e4f2;
+    --brand: #6d28d9; --brand-soft: #ede9fe; --good: #047857; --good-soft: #d1fae5;
+    --warn: #b45309; --warn-soft: #fef3c7; --bad: #b91c1c; --bad-soft: #fee2e2;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121019; --card: #1c1927; --ink: #ece9f7; --muted: #a29dbb; --line: #2c2840;
+      --brand: #a78bfa; --brand-soft: #2e2550; --good: #34d399; --good-soft: #0f3b2e;
+      --warn: #fbbf24; --warn-soft: #3d2f0c; --bad: #f87171; --bad-soft: #3f1717; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 5; background: var(--card); border-bottom: 1px solid var(--line); }
+  .bar { max-width: 980px; margin: 0 auto; padding: 12px 16px 0; }
+  .brand { display: flex; align-items: center; justify-content: space-between; }
+  .brand h1 { font-size: 18px; margin: 0; letter-spacing: -0.01em; }
+  .brand h1 span { color: var(--brand); }
+  nav { display: flex; gap: 4px; margin-top: 10px; overflow-x: auto; }
+  nav button { background: none; border: 0; padding: 10px 12px; font: inherit; font-weight: 600; color: var(--muted);
+    border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; }
+  nav button.on { color: var(--brand); border-color: var(--brand); }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; padding-bottom: 80px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  @media (max-width: 520px) {
+    .stats { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .stat { padding: 8px 10px; } .stat b { font-size: 19px; } .stat span { font-size: 11px; line-height: 1.2; display: block; }
+  }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .stat b { display: block; font-size: 24px; line-height: 1.1; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .chip { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 12px;
+    font: inherit; font-size: 13px; cursor: pointer; }
+  .chip.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 10px; }
+  .row { display: flex; gap: 12px; align-items: flex-start; }
+  .score { flex: none; width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; font-size: 18px; }
+  .s-hi { background: var(--good-soft); color: var(--good); } .s-mid { background: var(--warn-soft); color: var(--warn); }
+  .s-lo { background: var(--bad-soft); color: var(--bad); } .s-na { background: var(--line); color: var(--muted); }
+  .grow { flex: 1; min-width: 0; }
+  .title { font-weight: 700; margin: 0; }
+  .meta { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .summary { margin: 8px 0 0; }
+  details { margin-top: 8px; font-size: 14px; }
+  details summary { cursor: pointer; color: var(--brand); font-weight: 600; }
+  ul.tight { margin: 4px 0 0; padding-left: 18px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn { border: 0; border-radius: 10px; padding: 9px 14px; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+  .btn.primary { background: var(--brand); color: #fff; }
+  .btn.soft { background: var(--brand-soft); color: var(--brand); }
+  .btn.ghost { background: none; color: var(--muted); border: 1px solid var(--line); }
+  .btn:disabled { opacity: .6; cursor: progress; }
+  select, input, textarea { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+  textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+  label.f { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 2px 8px; }
+  .due { background: var(--warn-soft); color: var(--warn); }
+  .empty { text-align: center; color: var(--muted); padding: 40px 16px; }
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+    padding: 10px 16px; border-radius: 10px; font-weight: 600; z-index: 20; max-width: 90vw; }
+  .toast.err { background: var(--bad); color: #fff; }
+  .login { max-width: 420px; margin: 12vh auto; }
+  .login input { width: 100%; margin: 10px 0; }
+  .hidden { display: none !important; }
+  .drawer { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .hint { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+
+<section id="login" class="login card hidden">
+  <h2 style="margin-top:0">Job Assistant</h2>
+  <p class="hint">Enter your <b>APP_API_KEY</b> (the same one the Chrome extension uses). It's stored only in this browser.</p>
+  <input id="keyInput" type="password" placeholder="APP_API_KEY" autocomplete="current-password" />
+  <button id="loginBtn" class="btn primary">Open dashboard</button>
+  <p id="loginErr" class="hint" style="color:var(--bad)"></p>
+</section>
+
+<div id="appShell" class="hidden">
+  <header>
+    <div class="bar">
+      <div class="brand">
+        <h1>Job <span>Assistant</span></h1>
+        <button id="logout" class="btn ghost" style="padding:6px 10px;font-size:13px">Sign out</button>
+      </div>
+      <nav>
+        <button data-tab="matches" class="on">Matches</button>
+        <button data-tab="apps">Applications</button>
+        <button data-tab="profile">Profile</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div id="stats" class="stats"></div>
+
+    <section id="tab-matches">
+      <div class="toolbar" id="scoreChips"></div>
+      <div id="matchList"></div>
+    </section>
+
+    <section id="tab-apps" class="hidden">
+      <div class="toolbar" id="statusChips"></div>
+      <div id="appList"></div>
+    </section>
+
+    <section id="tab-profile" class="hidden">
+      <div class="card">
+        <p class="hint" style="margin-top:0">Used for job scoring, tailoring and autofill. Keep the JSON format (quotes and commas).</p>
+        <label class="f" for="profileJson">Preferences &amp; contact info (JSON)</label>
+        <textarea id="profileJson" rows="18"></textarea>
+        <label class="f" for="resumeMd">Master resume (markdown)</label>
+        <textarea id="resumeMd" rows="22"></textarea>
+        <div class="actions"><button id="saveProfile" class="btn primary">Save profile</button></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const KEY = "jobAssistantKey";
+  const STATUSES = ["To apply", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"];
+  let apiKey = localStorage.getItem(KEY) || "";
+  let minScore = Number(localStorage.getItem("minScore") || 7);
+  let statusFilter = "Active";
+
+  // ---------- tiny helpers ----------
+  const $ = (id) => document.getElementById(id);
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (k === "class") el.className = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
+    return el;
+  }
+  function toast(msg, err) {
+    const t = h("div", { class: "toast" + (err ? " err" : "") }, msg);
+    document.body.append(t);
+    setTimeout(() => t.remove(), err ? 5000 : 2500);
+  }
+  async function api(path, method = "GET", body) {
+    const res = await fetch(path, {
+      method,
+      headers: { "x-api-key": apiKey, ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (res.status === 401) { showLogin("That key didn't work."); throw new Error("unauthorized"); }
+    if (!res.ok) {
+      let m = res.status + " " + res.statusText;
+      try { const j = await res.json(); m = typeof j.error === "string" ? j.error : JSON.stringify(j.error); } catch {}
+      throw new Error(m);
+    }
+    return res;
+  }
+  const json = async (p, m, b) => (await api(p, m, b)).json();
+  async function busy(btn, label, fn) {
+    const old = btn.textContent; btn.disabled = true; btn.textContent = label;
+    try { await fn(); } catch (e) { if (e.message !== "unauthorized") toast(e.message, true); }
+    finally { btn.disabled = false; btn.textContent = old; }
+  }
+  async function openPdf(appId, kind) {
+    const w = window.open("", "_blank"); // open first so mobile browsers don't block it
+    try {
+      const blob = await (await api(`/applications/${appId}/${kind}.pdf`)).blob();
+      const url = URL.createObjectURL(blob);
+      if (w) w.location.href = url; else location.href = url;
+    } catch (e) { if (w) w.close(); toast(e.message, true); }
+  }
+  const scoreClass = (s) => (s == null ? "s-na" : s >= 8 ? "s-hi" : s >= 6 ? "s-mid" : "s-lo");
+  // Dates are calendar days: read the YYYY-MM-DD part so time zones can't shift them.
+  const fmtDate = (d) => (d ? new Date(String(d).slice(0, 10) + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "");
+  const today = new Date().toISOString().slice(0, 10);
+
+  // ---------- login ----------
+  function showLogin(msg) {
+    $("appShell").classList.add("hidden");
+    $("login").classList.remove("hidden");
+    $("loginErr").textContent = msg || "";
+  }
+  async function start() {
+    $("login").classList.add("hidden");
+    $("appShell").classList.remove("hidden");
+    await Promise.all([loadStats(), loadMatches()]);
+  }
+  $("loginBtn").onclick = async () => {
+    apiKey = $("keyInput").value.trim();
+    try { await json("/stats"); localStorage.setItem(KEY, apiKey); start(); }
+    catch (e) { if (e.message !== "unauthorized") $("loginErr").textContent = e.message; }
+  };
+  $("keyInput").addEventListener("keydown", (e) => e.key === "Enter" && $("loginBtn").click());
+  $("logout").onclick = () => { localStorage.removeItem(KEY); apiKey = ""; showLogin(); };
+
+  // ---------- tabs ----------
+  document.querySelectorAll("nav button").forEach((b) =>
+    b.addEventListener("click", () => {
+      document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("on", x === b));
+      for (const t of ["matches", "apps", "profile"]) $("tab-" + t).classList.toggle("hidden", t !== b.dataset.tab);
+      if (b.dataset.tab === "matches") loadMatches();
+      if (b.dataset.tab === "apps") loadApps();
+      if (b.dataset.tab === "profile") loadProfile();
+      loadStats();
+    }),
+  );
+
+  // ---------- stats ----------
+  async function loadStats() {
+    const s = await json("/stats");
+    const items = [
+      [s.strong_new, "Strong new matches"],
+      [s.to_apply, "Ready to apply"],
+      [s.applied_week, "Applied this week"],
+      [s.interviewing, "Interviewing"],
+      [s.follow_ups_due, "Follow-ups due"],
+    ];
+    $("stats").replaceChildren(...items.map(([n, l]) => h("div", { class: "stat" }, h("b", {}, String(n ?? 0)), h("span", {}, l))));
+  }
+
+  // ---------- matches ----------
+  function renderScoreChips() {
+    const opts = [[0, "All"], [6, "6+"], [7, "7+"], [8, "8+"]];
+    $("scoreChips").replaceChildren(
+      h("span", { class: "hint" }, "Fit score:"),
+      ...opts.map(([v, l]) =>
+        h("button", { class: "chip" + (v === minScore ? " on" : ""), onclick: () => {
+          minScore = v; localStorage.setItem("minScore", v); renderScoreChips(); loadMatches();
+        } }, l)),
+    );
+  }
+  async function loadMatches() {
+    renderScoreChips();
+    const jobs = await json(`/jobs?status=new&minScore=${minScore}`);
+    if (!jobs.length) {
+      $("matchList").replaceChildren(h("div", { class: "empty card" },
+        "No new matches at this score yet. The daily search adds jobs every morning, or lower the score filter."));
+      return;
+    }
+    $("matchList").replaceChildren(...jobs.map(jobCard));
+  }
+  function jobCard(j) {
+    const d = j.fit_details || {};
+    const card = h("div", { class: "card" });
+    const approve = h("button", { class: "btn primary", onclick: () => busy(approve, "Tailoring… (≈30s)", async () => {
+      await json(`/jobs/${j.id}/apply`, "POST");
+      toast("Tailored ✓ Find it under Applications");
+      card.remove(); loadStats();
+    }) }, "Approve & tailor");
+    const skip = h("button", { class: "btn ghost", onclick: () => busy(skip, "…", async () => {
+      await json(`/jobs/${j.id}`, "PATCH", { status: "skipped" }); card.remove(); loadStats();
+    }) }, "Skip");
+    card.append(
+      h("div", { class: "row" },
+        h("div", { class: "score " + scoreClass(j.fit_score) }, String(j.fit_score ?? "–")),
+        h("div", { class: "grow" },
+          h("p", { class: "title" }, j.title),
+          h("div", { class: "meta" }, [j.company, j.location, j.salary].filter(Boolean).join(" · ")),
+          j.fit_summary && h("p", { class: "summary" }, (d.dealbreaker ? "⚠️ " : "") + j.fit_summary),
+          (d.matches?.length > 0 || d.gaps?.length > 0) && h("details", {},
+            h("summary", {}, "Why this score"),
+            d.matches?.length > 0 && h("div", {}, h("b", {}, "Matches"), h("ul", { class: "tight" }, d.matches.map((m) => h("li", {}, m)))),
+            d.gaps?.length > 0 && h("div", {}, h("b", {}, "Gaps"), h("ul", { class: "tight" }, d.gaps.map((m) => h("li", {}, m)))),
+          ),
+          h("div", { class: "actions" },
+            approve,
+            j.url && h("a", { class: "btn soft", href: j.url, target: "_blank", rel: "noopener" }, "View job ↗"),
+            skip,
+          ),
+        ),
+      ),
+    );
+    return card;
+  }
+
+  // ---------- applications ----------
+  function renderStatusChips() {
+    const opts = ["Active", "All", ...STATUSES];
+    $("statusChips").replaceChildren(...opts.map((s) =>
+      h("button", { class: "chip" + (s === statusFilter ? " on" : ""), onclick: () => { statusFilter = s; loadApps(); } }, s)));
+  }
+  async function loadApps() {
+    renderStatusChips();
+    let apps = await json("/applications");
+    if (statusFilter === "Active") apps = apps.filter((a) => !["Rejected", "Withdrawn"].includes(a.status));
+    else if (statusFilter !== "All") apps = apps.filter((a) => a.status === statusFilter);
+    if (!apps.length) {
+      $("appList").replaceChildren(h("div", { class: "empty card" }, "Nothing here yet. Approve a match to tailor your resume for it."));
+      return;
+    }
+    $("appList").replaceChildren(...apps.map(appCard));
+  }
+  function appCard(a) {
+    const card = h("div", { class: "card" });
+    const sel = h("select", { "aria-label": "Status", onchange: async () => {
+      try { await json(`/applications/${a.id}`, "PATCH", { status: sel.value }); toast("Status: " + sel.value); loadStats(); loadApps(); }
+      catch (e) { toast(e.message, true); }
+    } }, STATUSES.map((s) => h("option", { value: s, selected: s === a.status }, s)));
+    const followDue = a.status === "Applied" && a.follow_up_by && a.follow_up_by.slice(0, 10) <= today;
+    const drawer = h("div", { class: "drawer hidden" });
+    const detailsBtn = h("button", { class: "btn ghost", onclick: async () => {
+      if (!drawer.classList.contains("hidden")) { drawer.classList.add("hidden"); return; }
+      const full = await json(`/applications/${a.id}`);
+      const cover = h("textarea", { rows: 12 }); cover.value = full.cover_letter || "";
+      const notes = h("textarea", { rows: 3, placeholder: "Notes: recruiter name, interview dates…" }); notes.value = full.notes || "";
+      const save = h("button", { class: "btn primary", onclick: () => busy(save, "Saving…", async () => {
+        await json(`/applications/${a.id}`, "PATCH", { cover_letter: cover.value, notes: notes.value }); toast("Saved ✓");
+      }) }, "Save");
+      const answers = Array.isArray(full.answers) ? full.answers : [];
+      drawer.replaceChildren(
+        h("label", { class: "f" }, "Cover letter"), cover,
+        h("label", { class: "f" }, "Notes"), notes,
+        answers.length > 0 && h("details", {}, h("summary", {}, `Drafted answers (${answers.length})`),
+          answers.map((x) => h("p", {}, h("b", {}, x.question), h("br"), x.answer))),
+        h("div", { class: "actions" }, save),
+      );
+      drawer.classList.remove("hidden");
+    } }, "Details");
+    card.append(
+      h("div", { class: "row" },
+        h("div", { class: "score " + scoreClass(a.fit_score) }, String(a.fit_score ?? "–")),
+        h("div", { class: "grow" },
+          h("p", { class: "title" }, a.title),
+          h("div", { class: "meta" }, [a.company, a.location, a.salary].filter(Boolean).join(" · ")),
+          h("div", { class: "meta" },
+            a.applied_at ? `Applied ${fmtDate(a.applied_at)}` : `Tailored ${fmtDate(a.created_at)}`,
+            a.follow_up_by && a.status === "Applied" ? ` · follow up ${fmtDate(a.follow_up_by)} ` : "",
+            followDue && h("span", { class: "pill due" }, "Follow-up due"),
+          ),
+          h("div", { class: "actions" },
+            sel,
+            h("button", { class: "btn soft", onclick: () => openPdf(a.id, "resume") }, "Resume PDF"),
+            h("button", { class: "btn soft", onclick: () => openPdf(a.id, "cover-letter") }, "Cover letter"),
+            a.url && h("a", { class: "btn soft", href: a.url, target: "_blank", rel: "noopener" }, "Apply ↗"),
+            detailsBtn,
+          ),
+          drawer,
+        ),
+      ),
+    );
+    return card;
+  }
+
+  // ---------- profile ----------
+  async function loadProfile() {
+    const p = await json("/profile");
+    $("profileJson").value = JSON.stringify(p.data || {}, null, 2);
+    $("resumeMd").value = p.resume_md || "";
+  }
+  $("saveProfile").onclick = () => busy($("saveProfile"), "Saving…", async () => {
+    let data;
+    try { data = JSON.parse($("profileJson").value); }
+    catch (e) { throw new Error("Preferences aren't valid JSON: " + e.message); }
+    await json("/profile", "PUT", { data, resume_md: $("resumeMd").value });
+    toast("Profile saved ✓");
+  });
+
+  // ---------- boot ----------
+  if (apiKey) start().catch(() => {}); else showLogin();
+})();
+</script>
+</body>
+</html>

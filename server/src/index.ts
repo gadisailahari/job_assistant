@@ -1,6 +1,7 @@
 import cors from "@fastify/cors";
 import Fastify, { type FastifyReply } from "fastify";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { answerQuestions, scoreFit, tailor } from "./ai.js";
 import { migrate, pool } from "./db.js";
@@ -19,12 +20,34 @@ if (API_KEY.length < 16) {
 }
 const keyHash = createHash("sha256").update(API_KEY).digest();
 app.addHook("onRequest", async (req, reply) => {
-  if (req.url === "/health" || req.method === "OPTIONS") return;
+  const path = req.url.split("?")[0];
+  if (path === "/health" || path === "/" || path === "/app" || req.method === "OPTIONS") return;
   const given = createHash("sha256").update(String(req.headers["x-api-key"] ?? "")).digest();
   if (!timingSafeEqual(given, keyHash)) return reply.code(401).send({ error: "unauthorized" });
 });
 
 app.get("/health", async () => ({ ok: true }));
+
+// --- Web dashboard (static page; it asks for your APP_API_KEY and sends it on every call) ---
+const DASHBOARD = new URL("../public/index.html", import.meta.url);
+app.get("/", async (_req, reply) => reply.redirect("/app"));
+app.get("/app", async (_req, reply) =>
+  reply.header("content-type", "text/html; charset=utf-8").header("cache-control", "no-cache").send(readFileSync(DASHBOARD)),
+);
+
+app.get("/stats", async () => {
+  const { rows } = await pool.query(`
+    select
+      (select count(*) from jobs where status = 'new' and coalesce(fit_score,0) >= 7)::int as strong_new,
+      (select count(*) from jobs where status = 'new')::int as all_new,
+      (select count(*) from applications where status = 'To apply')::int as to_apply,
+      (select count(*) from applications where applied_at >= current_date - 7)::int as applied_week,
+      (select count(*) from applications where status = 'Applied')::int as applied,
+      (select count(*) from applications where status = 'Interviewing')::int as interviewing,
+      (select count(*) from applications where status = 'Offer')::int as offers,
+      (select count(*) from applications where status = 'Applied' and follow_up_by <= current_date)::int as follow_ups_due`);
+  return rows[0];
+});
 app.get("/ai", async () => describeAi()); // which provider/model each task uses
 
 // --- Profile -------------------------------------------------------------------
@@ -58,12 +81,17 @@ app.delete<{ Params: { id: string } }>("/companies/:id", async (req) => {
 app.get<{ Querystring: { minScore?: string; status?: string } }>("/jobs", async (req) => {
   const min = Number(req.query.minScore ?? 0);
   const { rows } = await pool.query(
-    `select id, company, title, location, url, salary, fit_score, fit_summary, fit_details, status, created_at
+    `select id, source, company, title, location, url, salary, posted_at, fit_score, fit_summary, fit_details, status, created_at
      from jobs where coalesce(fit_score,0) >= $1 and ($2::text is null or status = $2)
-     order by created_at desc, fit_score desc nulls last limit 200`,
+     order by fit_score desc nulls last, created_at desc limit 200`,
     [min, req.query.status ?? null],
   );
   return rows;
+});
+
+app.get<{ Params: { id: string } }>("/jobs/:id", async (req, reply) => {
+  const { rows } = await pool.query("select * from jobs where id = $1", [Number(req.params.id)]);
+  return rows[0] ?? reply.code(404).send({ error: "not found" });
 });
 
 app.patch<{ Params: { id: string } }>("/jobs/:id", async (req) => {
@@ -110,7 +138,10 @@ app.post<{ Params: { id: string } }>("/jobs/:id/apply", async (req, reply) => {
 // --- Applications -------------------------------------------------------------------
 app.get("/applications", async () =>
   (await pool.query(
-    "select id, job_id, company, title, url, status, applied_at, follow_up_by, notes, created_at from applications order by created_at desc",
+    `select a.id, a.job_id, a.company, a.title, a.url, a.status, a.applied_at, a.follow_up_by, a.notes, a.created_at,
+            j.fit_score, j.location, j.salary
+     from applications a left join jobs j on j.id = a.job_id
+     order by a.created_at desc`,
   )).rows,
 );
 

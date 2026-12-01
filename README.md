@@ -3,6 +3,7 @@
 A personal, self-hosted AI job-application assistant (like Jobright / Simplify, but yours).
 
 - **Daily job search**: pulls new openings from LinkedIn, Indeed, Dice and Glassdoor (via JSearch / Google for Jobs) and from companies you watch (Greenhouse, Lever and Ashby public APIs), filters them by your target titles and locations, scores fit with Claude, and sends strong matches to Telegram.
+- **Web dashboard** at `https://<your-domain>/app` (phone or laptop): match feed with fit scores, Approve & tailor / Skip, application tracker with status, PDFs, notes and follow-up reminders, profile editor.
 - **Chrome extension** (side panel) on any job page:
   - **Analyze fit**: a score out of 10, what matches, and what's missing
   - **Tailor**: a resume and cover letter rewritten for that job, as PDFs
