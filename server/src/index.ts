@@ -183,9 +183,10 @@ app.get<{ Params: { id: string } }>("/applications/:id/cover-letter.pdf", (req, 
 );
 
 // --- Start ------------------------------------------------------------------------
-app.setErrorHandler((err, _req, reply) => {
-  const status = err instanceof z.ZodError ? 400 : (err.statusCode ?? 500);
-  reply.code(status).send({ error: err instanceof z.ZodError ? err.issues : err.message });
+app.setErrorHandler((err: unknown, _req, reply) => {
+  if (err instanceof z.ZodError) return reply.code(400).send({ error: err.issues });
+  const e = err as { statusCode?: number; message?: string };
+  reply.code(e.statusCode ?? 500).send({ error: e.message ?? String(err) });
 });
 
 await migrate();
