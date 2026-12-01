@@ -110,6 +110,45 @@ export async function ask(tier: Tier, system: string, user: string, maxTokens: n
     : askOpenAICompatible(provider, model, system, user, maxTokens);
 }
 
+/**
+ * Ask for structured JSON. Anthropic: a forced tool call, so the reply is always valid JSON
+ * matching `schema`. Other providers: JSON mode plus a tolerant parse.
+ */
+export async function askJson<T>(
+  tier: Tier,
+  system: string,
+  user: string,
+  maxTokens: number,
+  schema: { name: string; description: string; input_schema: Record<string, unknown> },
+): Promise<T> {
+  const provider = providerFor(tier);
+  const model = modelFor(tier, provider);
+  if (provider === "anthropic") {
+    anthropic ??= new Anthropic();
+    const res = await anthropic.messages.create({
+      model,
+      max_tokens: maxTokens,
+      system,
+      tools: [schema as any],
+      tool_choice: { type: "tool", name: schema.name },
+      messages: [{ role: "user", content: user }],
+    });
+    const block = res.content.find((b) => b.type === "tool_use") as { input?: unknown } | undefined;
+    if (!block?.input) throw new Error(`No structured reply (stop_reason: ${res.stop_reason})`);
+    return block.input as T;
+  }
+  const text = await askOpenAICompatible(
+    provider,
+    model,
+    `${system}\nRespond ONLY with a JSON object matching this schema: ${JSON.stringify(schema.input_schema)}`,
+    user,
+    maxTokens,
+  );
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error(`Model did not return JSON: ${text.slice(0, 160)}`);
+  return JSON.parse(m[0]) as T;
+}
+
 export function describeAi() {
   return (["fast", "smart"] as Tier[]).map((t) => {
     const p = providerFor(t);

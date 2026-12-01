@@ -1,4 +1,4 @@
-import { ask } from "./llm.js";
+import { ask, askJson } from "./llm.js";
 import type { FitResult, JobInput, Profile } from "./types.js";
 
 const HONESTY =
@@ -25,21 +25,38 @@ ${job.description.slice(0, 12000)}
 </job>`;
 }
 
-export async function scoreFit(profile: Profile, job: JobInput): Promise<FitResult> {
-  const out = await ask(
-    "fast",
-    "You are a strict technical recruiter. Score how well the candidate fits the job. Respond ONLY with JSON.",
-    `${candidate(profile)}\n${jobText(job)}
+const FIT_SCHEMA = {
+  name: "report_fit",
+  description: "Report how well the candidate fits the job.",
+  input_schema: {
+    type: "object",
+    properties: {
+      score: { type: "integer", minimum: 1, maximum: 10, description: "1 = no fit, 10 = perfect fit" },
+      summary: { type: "string", description: "One sentence explaining the score" },
+      matches: { type: "array", items: { type: "string" }, description: "Up to 5 short strengths for this job" },
+      gaps: { type: "array", items: { type: "string" }, description: "Up to 5 short gaps or risks" },
+      dealbreaker: {
+        type: "boolean",
+        description:
+          "True if the job conflicts with the candidate's dealbreakers, location/remote needs, sponsorship needs, or is far below minSalary",
+      },
+    },
+    required: ["score", "summary", "matches", "gaps", "dealbreaker"],
+  },
+};
 
-Return JSON exactly like:
-{"score": 1-10, "summary": "one sentence", "matches": ["..."], "gaps": ["..."], "dealbreaker": true|false}
-dealbreaker = true if the job conflicts with the candidate's dealbreakers, location/remote needs, sponsorship needs, or is far below minSalary.`,
-    800,
+export async function scoreFit(profile: Profile, job: JobInput): Promise<FitResult> {
+  const r = await askJson<FitResult>(
+    "fast",
+    "You are a strict technical recruiter. Score how well the candidate fits the job using the report_fit tool. Be concise.",
+    `${candidate(profile)}\n${jobText(job)}`,
+    1200,
+    FIT_SCHEMA,
   );
-  const m = out.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("Model did not return JSON for fit score");
-  const r = JSON.parse(m[0]) as FitResult;
   r.score = Math.max(1, Math.min(10, Math.round(Number(r.score) || 1)));
+  r.matches = (r.matches ?? []).slice(0, 5);
+  r.gaps = (r.gaps ?? []).slice(0, 5);
+  r.dealbreaker = Boolean(r.dealbreaker);
   return r;
 }
 
@@ -71,23 +88,36 @@ Return:
   return { resume_md, cover_letter };
 }
 
+const ANSWERS_SCHEMA = {
+  name: "submit_answers",
+  description: "Submit drafted answers to the application questions.",
+  input_schema: {
+    type: "object",
+    properties: {
+      answers: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: { question: { type: "string" }, answer: { type: "string" } },
+          required: ["question", "answer"],
+        },
+      },
+    },
+    required: ["answers"],
+  },
+};
+
 export async function answerQuestions(
   profile: Profile,
   job: JobInput,
   questions: string[],
 ): Promise<{ question: string; answer: string }[]> {
-  const out = await ask(
+  const r = await askJson<{ answers: { question: string; answer: string }[] }>(
     "smart",
-    `You help a candidate answer job application questions in first person. ${HONESTY} Keep answers concise (40-150 words) unless the question asks for more. If the resume doesn't contain the needed fact, answer with "[NEEDS YOUR INPUT: ...]".`,
-    `${candidate(profile)}\n${jobText(job)}
-
-Questions:
-${questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}
-
-Respond ONLY with JSON: {"answers":[{"question":"...","answer":"..."}]}`,
+    `You help a candidate answer job application questions in first person. ${HONESTY} Keep answers concise (40-150 words) unless the question asks for more. If the resume doesn't contain the needed fact, answer with "[NEEDS YOUR INPUT: ...]". Use the submit_answers tool.`,
+    `${candidate(profile)}\n${jobText(job)}\n\nQuestions:\n${questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`,
     3000,
+    ANSWERS_SCHEMA,
   );
-  const m = out.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("Model did not return JSON answers");
-  return (JSON.parse(m[0]) as { answers: { question: string; answer: string }[] }).answers;
+  return r.answers ?? [];
 }
