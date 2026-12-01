@@ -3,7 +3,7 @@ import { scoreFit } from "./ai.js";
 import { migrate, pool } from "./db.js";
 import { notifyAll } from "./notify.js";
 import { fetchBoard, type Ats } from "./sources/index.js";
-import { jsearch, jsearchQueries } from "./sources/jsearch.js";
+import { jsearch, jsearchEnabled, jsearchQueries } from "./sources/jsearch.js";
 import { getProfile, matchesTargets, saveFit, upsertJob } from "./store.js";
 
 const MAX_SCORE = Number(process.env.MAX_SCORE_PER_RUN ?? 60);
@@ -43,7 +43,7 @@ async function main() {
   // LinkedIn / Indeed / Dice / Glassdoor via JSearch (Google for Jobs).
   // Runs at most once every 20 hours so test runs don't burn the free 200 requests/month.
   let searched = 0;
-  if (process.env.RAPIDAPI_KEY) {
+  if (jsearchEnabled()) {
     const { rows: last } = await pool.query("select value from meta where key = 'jsearch_last_run'");
     const hoursSince = last[0] ? (Date.now() - Date.parse(last[0].value)) / 3.6e6 : Infinity;
     if (hoursSince < 20 && process.env.JSEARCH_FORCE !== "true") {
@@ -73,7 +73,7 @@ async function main() {
       }
     }
   } else {
-    console.log("JSearch: off (set RAPIDAPI_KEY to search LinkedIn, Indeed and Dice)");
+    console.log("JSearch: off (set APIFY_TOKEN or RAPIDAPI_KEY to search LinkedIn, Indeed and Dice)");
   }
 
   // Score new jobs (plus any older unscored ones), capped to control API cost.

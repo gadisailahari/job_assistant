@@ -1,6 +1,8 @@
-// JSearch (RapidAPI): real-time Google for Jobs results, which include listings
-// from LinkedIn, Indeed, Dice, Glassdoor, ZipRecruiter and company career pages.
-// Free plan: 200 requests/month. Each query below costs 1 request.
+// JSearch: real-time Google for Jobs results, which include listings from
+// LinkedIn, Indeed, Dice, Glassdoor, ZipRecruiter and company career pages.
+// Two ways to reach it (each query below = 1 request):
+//   APIFY_TOKEN   -> Apify actor openweb-ninja/jsearch (~$0.005/request, covered by Apify's free monthly credit)
+//   RAPIDAPI_KEY  -> RapidAPI JSearch (free plan: 200 requests/month)
 import type { JobInput, Profile } from "../types.js";
 
 interface JSearchJob {
@@ -48,9 +50,34 @@ export function jsearchQueries(p: Profile): { query: string; remote: boolean }[]
   return out;
 }
 
-export async function jsearch(query: string, remote: boolean): Promise<JobInput[]> {
-  const key = process.env.RAPIDAPI_KEY;
-  if (!key) return [];
+export const jsearchEnabled = () => Boolean(process.env.APIFY_TOKEN || process.env.RAPIDAPI_KEY);
+
+async function viaApify(query: string, remote: boolean): Promise<JSearchJob[]> {
+  const input = {
+    endpoint: "/search-v2",
+    query,
+    num_pages: 1,
+    country: "us",
+    date_posted: process.env.JSEARCH_DATE_POSTED ?? "3days",
+    work_from_home: remote,
+  };
+  const res = await fetch(
+    "https://api.apify.com/v2/acts/openweb-ninja~jsearch/run-sync-get-dataset-items?timeout=120",
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${process.env.APIFY_TOKEN}` },
+      body: JSON.stringify(input),
+    },
+  );
+  if (!res.ok) throw new Error(`Apify JSearch HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const items = (await res.json()) as (JSearchJob & { data?: JSearchJob[] | { jobs?: JSearchJob[] } })[];
+  // Items are normally job objects; accept a wrapped response too, just in case.
+  return items.flatMap((it) =>
+    it.job_id ? [it] : Array.isArray(it.data) ? it.data : (it.data?.jobs ?? []),
+  );
+}
+
+async function viaRapidApi(query: string, remote: boolean): Promise<JSearchJob[]> {
   const params = new URLSearchParams({
     query,
     page: "1",
@@ -60,11 +87,16 @@ export async function jsearch(query: string, remote: boolean): Promise<JobInput[
   });
   if (remote) params.set("remote_jobs_only", "true");
   const res = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
-    headers: { "x-rapidapi-key": key, "x-rapidapi-host": "jsearch.p.rapidapi.com" },
+    headers: { "x-rapidapi-key": process.env.RAPIDAPI_KEY!, "x-rapidapi-host": "jsearch.p.rapidapi.com" },
   });
   if (!res.ok) throw new Error(`JSearch HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const body = (await res.json()) as { data?: JSearchJob[] };
-  return (body.data ?? []).map((j) => {
+  return ((await res.json()) as { data?: JSearchJob[] }).data ?? [];
+}
+
+export async function jsearch(query: string, remote: boolean): Promise<JobInput[]> {
+  if (!jsearchEnabled()) return [];
+  const jobs = process.env.APIFY_TOKEN ? await viaApify(query, remote) : await viaRapidApi(query, remote);
+  return jobs.map((j) => {
     const place = [j.job_city, j.job_state].filter(Boolean).join(", ");
     const salary =
       j.job_min_salary && j.job_max_salary
