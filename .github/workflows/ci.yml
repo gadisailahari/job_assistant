@@ -31,8 +31,10 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm run build
-      - run: npm run zip
+      # Upload the built folder; GitHub zips it, so you unzip once and "Load unpacked".
       - uses: actions/upload-artifact@v4
         with:
           name: job-assistant-extension
-          path: extension/.output/*.zip
+          path: extension/.output/chrome-mv3/
+          include-hidden-files: true
+          if-no-files-found: error
