@@ -18,6 +18,23 @@ const TEMPLATE = {
   minSalary: 90000,
   dealbreakers: ["unpaid", "commission only"],
   tone: "warm, direct, professional",
+  screening: {
+    authorizedToWork: "Yes",
+    willingToRelocate: "Yes",
+    howDidYouHear: "LinkedIn",
+    country: "United States",
+    custom: { "previously worked": "No", "18 years": "Yes" },
+  },
+  eeo: {
+    gender: "Decline to self-identify",
+    transgender: "Decline to self-identify",
+    sexualOrientation: "Decline to self-identify",
+    race: "Decline to self-identify",
+    hispanic: "Decline to self-identify",
+    veteran: "I don't wish to answer",
+    disability: "I don't wish to answer",
+    consent: false,
+  },
 };
 
 function status(id: string, text: string, ok = true) {

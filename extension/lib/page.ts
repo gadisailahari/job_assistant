@@ -77,9 +77,11 @@ export interface FillData {
   resume?: { b64: string; name: string };
   cover?: { b64: string; name: string; text: string };
   answers: { question: string; answer: string }[];
+  /** Dropdown / radio / checkbox answers: `pattern` is a regex (source) tested against the question label. */
+  choices: { pattern: string; answer: string }[];
 }
 
-export function autofill(data: FillData): { filled: number; files: number } {
+export async function autofill(data: FillData): Promise<{ filled: number; files: number; choices: number }> {
   const labelOf = (el: Element): string => {
     const id = (el as HTMLElement).id;
     const byFor = id ? document.querySelector(`label[for="${CSS.escape(id)}"]`) : null;
@@ -150,6 +152,7 @@ export function autofill(data: FillData): { filled: number; files: number } {
       continue;
     }
     if (!["text", "email", "tel", "url", ""].includes(type) || el.value || el.disabled || !visible(el)) continue;
+    if (el.getAttribute("role") === "combobox" || el.closest('[class*="select__"]')) continue; // dropdowns: below
     const hit = rules.find(([re, v]) => v && re.test(label));
     if (hit) {
       setValue(el, hit[1]!);
@@ -174,5 +177,113 @@ export function autofill(data: FillData): { filled: number; files: number } {
       filled++;
     }
   }
-  return { filled, files };
+  // ---- Dropdowns, radio buttons and checkboxes -------------------------------------
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const DECLINE = /decline|prefer not|i don t wish|don t wish|do not wish|not to answer|not to disclose|choose not|rather not|not specified/;
+  const pickOption = (options: string[], answer: string): number => {
+    const a = norm(answer);
+    const opts = options.map(norm);
+    let i = opts.findIndex((o) => o === a);
+    if (i < 0 && DECLINE.test(a)) i = opts.findIndex((o) => DECLINE.test(o));
+    if (i < 0 && (a === "yes" || a === "no")) i = opts.findIndex((o) => o.startsWith(a + " ") || o === a);
+    if (i < 0) i = opts.findIndex((o) => o && (o.startsWith(a) || o.includes(a)));
+    if (i < 0) i = opts.findIndex((o) => o.length > 2 && a.includes(o));
+    return i;
+  };
+  const answerFor = (label: string): string | undefined => {
+    const l = norm(label);
+    if (!l) return undefined;
+    return data.choices.find((c) => new RegExp(c.pattern, "i").test(l))?.answer;
+  };
+  let choices = 0;
+
+  // Native <select>
+  for (const sel of Array.from(document.querySelectorAll<HTMLSelectElement>("select"))) {
+    if (sel.disabled || (sel.value && sel.selectedIndex > 0)) continue;
+    const ans = answerFor(`${labelOf(sel)} ${sel.name}`);
+    if (!ans) continue;
+    const opts = Array.from(sel.options);
+    const i = pickOption(opts.map((o) => o.text), ans);
+    if (i < 0) continue;
+    sel.value = opts[i].value;
+    sel.dispatchEvent(new Event("input", { bubbles: true }));
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    mark(sel);
+    choices++;
+  }
+
+  // Custom comboboxes (Greenhouse / React-Select style)
+  for (const box of Array.from(document.querySelectorAll<HTMLInputElement>('input[role="combobox"]'))) {
+    if (box.disabled || !visible(box)) continue;
+    const control = (box.closest('[class*="control"]') ?? box.parentElement) as HTMLElement | null;
+    const shown = control?.querySelector('[class*="single-value"], [class*="multi-value"]');
+    if (shown) continue; // already answered
+    const ans = answerFor(labelOf(box));
+    if (!ans) continue;
+    box.focus();
+    for (const t of ["mousedown", "mouseup", "click"]) {
+      (control ?? box).dispatchEvent(new MouseEvent(t, { bubbles: true }));
+    }
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, bubbles: true }));
+    await sleep(250);
+    const listId = box.getAttribute("aria-controls") || box.getAttribute("aria-owns");
+    const findOptions = () =>
+      Array.from(
+        (listId ? document.getElementById(listId) : null)?.querySelectorAll<HTMLElement>('[role="option"]') ??
+          document.querySelectorAll<HTMLElement>('[role="option"], [class*="option"]'),
+      ).filter((o) => visible(o));
+    let options = findOptions();
+    let i = pickOption(options.map((o) => o.innerText), ans);
+    if (i < 0) {
+      // Searchable dropdown (e.g. location): type the answer and take the best suggestion.
+      setValue(box, ans);
+      await sleep(1200);
+      options = findOptions();
+      i = pickOption(options.map((o) => o.innerText), ans);
+      if (i < 0 && options.length && norm(options[0].innerText).includes(norm(ans).split(" ")[0])) i = 0;
+    }
+    if (i >= 0) {
+      const opt = options[i];
+      for (const t of ["mousedown", "mouseup", "click"]) opt.dispatchEvent(new MouseEvent(t, { bubbles: true }));
+      if (control) mark(control);
+      choices++;
+    } else {
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+    }
+    box.blur();
+    await sleep(150);
+  }
+
+  // Radio button / checkbox groups (fieldset + legend, or role=radiogroup)
+  const groups = new Set<Element>();
+  document.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach((el) => {
+    const g = el.closest('fieldset, [role="radiogroup"], [role="group"]');
+    if (g) groups.add(g);
+  });
+  for (const g of groups) {
+    const inputs = Array.from(g.querySelectorAll<HTMLInputElement>('input[type="radio"], input[type="checkbox"]'));
+    if (inputs.some((x) => x.checked)) continue;
+    const legend = (g.querySelector("legend, [class*='label'], [class*='question']") as HTMLElement | null)?.innerText ?? g.getAttribute("aria-label") ?? "";
+    const ans = answerFor(legend);
+    if (!ans) continue;
+    const texts = inputs.map((x) => labelOf(x) || x.value);
+    const i = pickOption(texts, ans);
+    if (i < 0) continue;
+    inputs[i].click();
+    mark(inputs[i].parentElement ?? inputs[i]);
+    choices++;
+  }
+
+  // Single consent-style checkboxes whose own label matches a rule with answer "yes"
+  for (const cb of Array.from(document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))) {
+    if (cb.checked || cb.closest("fieldset, [role='group']")) continue;
+    const ans = answerFor(labelOf(cb));
+    if (ans && norm(ans) === "yes") {
+      cb.click();
+      mark(cb.parentElement ?? cb);
+      choices++;
+    }
+  }
+
+  return { filled, files, choices };
 }

@@ -150,8 +150,34 @@ action("answers", "Drafting…", async () => {
   );
 });
 
-action("fill", "Filling…", async () => {
-  if (!app) throw new Error("Tailor your resume first.");
+/** Turn the profile into dropdown / radio rules: [regex on the question label, answer]. */
+function choiceRules(d: Record<string, any>): FillData["choices"] {
+  const eeo = d.eeo ?? {};
+  const sc = d.screening ?? {};
+  const rules: [string, unknown][] = [
+    // Your own rules first: "screening": { "custom": { "keyword in question": "answer" } }
+    ...Object.entries(sc.custom ?? {}).map(([k, v]) => [k.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(), v] as [string, unknown]),
+    ["consent.*(demographic|survey|collect|voluntary)", eeo.consent ? "Yes" : undefined],
+    ["transgender|cisgender|^i identify as$", eeo.transgender],
+    ["gender", eeo.gender],
+    ["sexual orientation", eeo.sexualOrientation],
+    ["veteran", eeo.veteran],
+    ["disabilit", eeo.disability],
+    ["hispanic|latin", eeo.hispanic],
+    ["\\brace\\b|ethnicit", eeo.race],
+    ["sponsor", d.needsSponsorship === undefined ? undefined : d.needsSponsorship ? "Yes" : "No"],
+    ["authori[sz]ed to work|eligible to work|legally (able|permitted|authori[sz]ed)|right to work", sc.authorizedToWork],
+    ["relocat", sc.willingToRelocate],
+    ["how did you (hear|learn|find)|where did you (hear|find|learn)", sc.howDidYouHear],
+    ["^(country|country of residence)$", sc.country],
+    ["^(location|city|current location|location city)$", d.location],
+  ];
+  return rules
+    .filter(([, a]) => typeof a === "string" && a.trim())
+    .map(([pattern, answer]) => ({ pattern, answer: String(answer) }));
+}
+
+async function fillForm(buttonId: string) {
   const profile = await api<{ data: Record<string, any> }>("/profile");
   const d = profile.data;
   const [first, ...rest] = String(d.name ?? "").split(" ");
@@ -168,14 +194,18 @@ action("fill", "Filling…", async () => {
       website: d.website ?? "",
       location: d.location ?? "",
     },
-    resume: { b64: await blobToBase64(await apiBlob(`/applications/${app.id}/resume.pdf`)), name: `${who}_Resume.pdf` },
-    cover: {
+    answers,
+    choices: choiceRules(d),
+  };
+  // Tailored PDFs only exist after "Tailor"; without them, autofill still does fields and dropdowns.
+  if (app) {
+    fill.resume = { b64: await blobToBase64(await apiBlob(`/applications/${app.id}/resume.pdf`)), name: `${who}_Resume.pdf` };
+    fill.cover = {
       b64: await blobToBase64(await apiBlob(`/applications/${app.id}/cover-letter.pdf`)),
       name: `${who}_Cover_Letter.pdf`,
       text: input("coverText").value,
-    },
-    answers,
-  };
+    };
+  }
   const tabId = await activeTabId();
   const results = await chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
@@ -184,14 +214,20 @@ action("fill", "Filling…", async () => {
   });
   const total = results.reduce(
     (acc, r) => {
-      const v = r.result as { filled: number; files: number } | undefined;
-      return { filled: acc.filled + (v?.filled ?? 0), files: acc.files + (v?.files ?? 0) };
+      const v = r.result as { filled: number; files: number; choices: number } | undefined;
+      return {
+        filled: acc.filled + (v?.filled ?? 0),
+        files: acc.files + (v?.files ?? 0),
+        choices: acc.choices + (v?.choices ?? 0),
+      };
     },
-    { filled: 0, files: 0 },
+    { filled: 0, files: 0, choices: 0 },
   );
-  $("fill").textContent = `Filled ${total.filled} fields, ${total.files} files`;
-  await new Promise((r) => setTimeout(r, 2500));
-});
+  $(buttonId).textContent = `Filled ${total.filled} fields, ${total.choices} choices, ${total.files} files`;
+  await new Promise((r) => setTimeout(r, 3000));
+}
+action("fill", "Filling…", () => fillForm("fill"));
+action("quickFill", "Filling…", () => fillForm("quickFill"));
 
 action("applied", "Saving…", async () => {
   if (!app) return;
