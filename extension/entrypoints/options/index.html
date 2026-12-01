@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Job Assistant – Settings</title>
+    <link rel="stylesheet" href="../sidepanel/style.css" />
+    <style>
+      body { max-width: 760px; margin: 0 auto; padding: 24px; }
+      textarea { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+      .ok { color: #059669; font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <h1>Job Assistant settings</h1>
+
+    <section>
+      <h2>1. Connect your server</h2>
+      <label>Server URL (your Railway domain)
+        <input id="serverUrl" placeholder="https://your-app.up.railway.app" />
+      </label>
+      <label>API key (the APP_API_KEY you set on Railway)
+        <input id="apiKey" type="password" />
+      </label>
+      <button id="saveConn">Save &amp; test connection</button>
+      <p id="connStatus"></p>
+    </section>
+
+    <section>
+      <h2>2. Your profile</h2>
+      <p class="hint">Used for scoring jobs, autofilling forms and tailoring. Edit the values, keep the JSON format.</p>
+      <label>Preferences &amp; contact info (JSON)
+        <textarea id="profileJson" rows="22"></textarea>
+      </label>
+      <label>Master resume (markdown: "# Name", "## Section", "- bullet")
+        <textarea id="resume" rows="24" placeholder="# Your Name&#10;City, ST | you@email.com | (555) 555-5555 | linkedin.com/in/you&#10;&#10;## Experience&#10;### Title - Company (2021-Present)&#10;- Achievement with a number"></textarea>
+      </label>
+      <button id="saveProfile">Save profile</button>
+      <p id="profileStatus"></p>
+    </section>
+
+    <section>
+      <h2>3. Companies watched daily</h2>
+      <p class="hint">Open any Greenhouse, Lever or Ashby job page and click "Watch … for new jobs" in the side panel, or add one here.</p>
+      <ul id="companies"></ul>
+      <div class="row">
+        <input id="cName" placeholder="Company name" />
+        <select id="cAts"><option>greenhouse</option><option>lever</option><option>ashby</option></select>
+        <input id="cToken" placeholder="board token (e.g. from boards.greenhouse.io/<token>)" />
+      </div>
+      <button id="addCompany" class="secondary">Add company</button>
+    </section>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

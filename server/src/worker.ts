@@ -1,0 +1,77 @@
+// Daily job search. Run as a Railway cron service: `npm run worker`.
+import { scoreFit } from "./ai.js";
+import { migrate, pool } from "./db.js";
+import { telegram } from "./notify.js";
+import { fetchBoard, type Ats } from "./sources/index.js";
+import { getProfile, matchesTargets, saveFit, upsertJob } from "./store.js";
+
+const MAX_SCORE = Number(process.env.MAX_SCORE_PER_RUN ?? 60);
+const MIN_NOTIFY = Number(process.env.MIN_NOTIFY_SCORE ?? 7);
+
+async function main() {
+  await migrate();
+  const profile = await getProfile();
+  if (!profile.resume_md.trim()) {
+    console.log("No resume in profile yet; set it in the extension options first.");
+    return;
+  }
+  const { rows: companies } = await pool.query<{ name: string; ats: Ats; board_token: string }>(
+    "select name, ats, board_token from companies order by name",
+  );
+  console.log(`Checking ${companies.length} companies`);
+
+  const fresh: number[] = [];
+  for (const c of companies) {
+    try {
+      const jobs = await fetchBoard(c.ats, c.board_token, c.name);
+      let n = 0;
+      for (const j of jobs) {
+        if (!matchesTargets(profile, j.title, j.location)) continue;
+        const { id, isNew } = await upsertJob(j);
+        if (isNew) {
+          fresh.push(id);
+          n++;
+        }
+      }
+      console.log(`${c.name}: ${jobs.length} open, ${n} new matching`);
+    } catch (e) {
+      console.error(`${c.name} failed:`, (e as Error).message);
+    }
+  }
+
+  // Score new jobs (plus any older unscored ones), capped to control API cost.
+  const { rows: toScore } = await pool.query(
+    "select * from jobs where fit_score is null order by created_at desc limit $1",
+    [MAX_SCORE],
+  );
+  for (const job of toScore) {
+    try {
+      const fit = await scoreFit(profile, job);
+      await saveFit(job.id, fit);
+    } catch (e) {
+      console.error(`Scoring job ${job.id} failed:`, (e as Error).message);
+    }
+  }
+
+  const { rows: top } = await pool.query(
+    `select company, title, location, url, fit_score, fit_summary from jobs
+     where id = any($1) and fit_score >= $2 and status <> 'skipped' order by fit_score desc`,
+    [fresh, MIN_NOTIFY],
+  );
+  console.log(`${fresh.length} new jobs, ${top.length} strong matches`);
+  if (top.length) {
+    await telegram(
+      `🎯 ${top.length} new job matches\n\n` +
+        top
+          .map((j) => `${j.fit_score}/10 · ${j.title} @ ${j.company}\n${j.location ?? ""}\n${j.fit_summary}\n${j.url}`)
+          .join("\n\n"),
+    );
+  }
+}
+
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(() => pool.end());

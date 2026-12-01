@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Job Assistant</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Job Assistant</h1>
+      <a href="#" id="openOptions">Settings</a>
+    </header>
+
+    <div id="error" class="error" hidden></div>
+
+    <section>
+      <h2>This page</h2>
+      <label>Role <input id="title" /></label>
+      <label>Company <input id="company" /></label>
+      <label>Location <input id="location" /></label>
+      <div class="row">
+        <button id="rescan" class="secondary">Rescan page</button>
+        <button id="analyze">Analyze fit</button>
+      </div>
+      <button id="watch" class="secondary" hidden></button>
+    </section>
+
+    <section id="fit" hidden>
+      <div class="score"><span id="score"></span>/10</div>
+      <p id="summary"></p>
+      <h3>Matches</h3>
+      <ul id="matches"></ul>
+      <h3>Gaps</h3>
+      <ul id="gaps"></ul>
+      <button id="tailor">Tailor resume &amp; cover letter</button>
+    </section>
+
+    <section id="app" hidden>
+      <h2>Application</h2>
+      <div class="row">
+        <button id="openResume" class="secondary">Resume PDF</button>
+        <button id="openCover" class="secondary">Cover letter PDF</button>
+      </div>
+      <label>Cover letter <textarea id="coverText" rows="10"></textarea></label>
+      <button id="saveCover" class="secondary">Save cover letter edits</button>
+      <button id="answers">Draft answers to form questions</button>
+      <ol id="answerList"></ol>
+      <button id="fill">Autofill this form</button>
+      <p class="hint">Autofill never submits. Check the purple-outlined fields and any dropdowns, then click Submit yourself.</p>
+      <button id="applied" class="success">Mark as applied</button>
+    </section>
+
+    <section>
+      <h2>New matches</h2>
+      <button id="loadMatches" class="secondary">Show strong matches (7+)</button>
+      <ul id="matchList" class="matches"></ul>
+    </section>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
