@@ -1,7 +1,7 @@
 // Daily job search. Run as a Railway cron service: `npm run worker`.
 import { scoreFit } from "./ai.js";
 import { migrate, pool } from "./db.js";
-import { telegram } from "./notify.js";
+import { notifyAll } from "./notify.js";
 import { fetchBoard, type Ats } from "./sources/index.js";
 import { getProfile, matchesTargets, saveFit, upsertJob } from "./store.js";
 
@@ -60,11 +60,16 @@ async function main() {
   );
   console.log(`${fresh.length} new jobs, ${top.length} strong matches`);
   if (top.length) {
-    await telegram(
+    await notifyAll(
       `🎯 ${top.length} new job matches\n\n` +
         top
           .map((j) => `${j.fit_score}/10 · ${j.title} @ ${j.company}\n${j.location ?? ""}\n${j.fit_summary}\n${j.url}`)
           .join("\n\n"),
+    );
+  } else if (process.env.NOTIFY_WHEN_EMPTY !== "false") {
+    // A short daily "I ran" note, so you know alerts work. Set NOTIFY_WHEN_EMPTY=false to silence it.
+    await notifyAll(
+      `Job Assistant: checked ${companies.length} companies, ${fresh.length} new matching jobs, none scored ${MIN_NOTIFY}+ today.`,
     );
   }
 }

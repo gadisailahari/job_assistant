@@ -25,7 +25,7 @@ job-assistant/
 | GitHub repo | github.com | free |
 | Railway project (API + Postgres + cron) | railway.com | about $5–20/mo |
 | AI key: Groq (free) or Anthropic (paid, best writing) | console.groq.com / console.anthropic.com | $0 – a few $/mo |
-| Telegram bot (optional alerts) | @BotFather in Telegram | free |
+| WhatsApp (CallMeBot) or Telegram alerts, optional | callmebot.com / @BotFather | free |
 | Chrome | your computer | free |
 
 ## 1. Push to GitHub
@@ -47,7 +47,7 @@ gh repo create job-assistant --private --source=. --push   # or create the repo 
      Mix them with `AI_PROVIDER_FAST=groq` and `AI_PROVIDER_SMART=anthropic` (free scoring, Claude writing).
      Gemini (`GEMINI_API_KEY`) and OpenRouter (`OPENROUTER_API_KEY`) work too. `GET /ai` shows what's in use.
    - `APP_API_KEY` = a long random string (`openssl rand -hex 32`)
-   - optional: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `MODEL_FAST`, `MODEL_SMART`
+   - optional alerts: `WHATSAPP_PHONE` + `CALLMEBOT_APIKEY` (WhatsApp), or `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`, `MODEL_FAST`, `MODEL_SMART`
 5. **Settings → Networking → Generate Domain**. Check that `https://<domain>/health` returns `{"ok":true}`.
 6. **Daily search (cron):** add a second service from the same repo (**+ New → GitHub Repo**) with:
    - Root Directory `/server`
