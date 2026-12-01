@@ -30,10 +30,17 @@ export function jsearchQueries(p: Profile): { query: string; remote: boolean }[]
       .filter(Boolean)
       .map((q) => ({ query: q, remote: /\bremote\b/i.test(q) }));
   }
-  const max = Number(process.env.JSEARCH_TITLES ?? 3);
-  const titles = (p.data.targetTitles ?? []).slice(0, max);
-  const city = (p.data.locations ?? [])[0] ?? p.data.location ?? "";
+  const locs = p.data.locations ?? [];
+  const anywhereUS = locs.length === 0 || locs.some((x) => /^(usa|us|united states|anywhere in usa)$/i.test(x.trim()));
   const out: { query: string; remote: boolean }[] = [];
+  if (anywhereUS) {
+    // One nationwide search per title (remote jobs are included in these results).
+    const titles = (p.data.targetTitles ?? []).slice(0, Number(process.env.JSEARCH_TITLES ?? 6));
+    for (const t of titles) out.push({ query: `${t} jobs in USA`, remote: false });
+    return out;
+  }
+  const titles = (p.data.targetTitles ?? []).slice(0, Number(process.env.JSEARCH_TITLES ?? 3));
+  const city = locs[0] ?? p.data.location ?? "";
   for (const t of titles) {
     if (city) out.push({ query: `${t} in ${city}`, remote: false });
     if (p.data.remoteOk) out.push({ query: `${t} remote`, remote: true });

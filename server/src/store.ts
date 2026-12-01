@@ -51,10 +51,16 @@ export function matchesTargets(p: Profile, title: string, location = ""): boolea
     titles.length === 0 ||
     titles.some((target) => target.toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.includes(w)));
   if (!titleOk) return false;
-  const locs = p.data.locations ?? [];
+  const locs = (p.data.locations ?? []).map((x) => x.toLowerCase());
   const l = location.toLowerCase();
-  if (locs.length === 0 && !p.data.remoteOk) return true;
+  // "USA" (or an empty list) means anywhere in the US: keep everything that isn't clearly abroad.
+  const anywhereUS = locs.length === 0 || locs.some((x) => ["usa", "us", "united states", "anywhere in usa"].includes(x));
+  if (anywhereUS) return !NON_US.test(l) || /\b(united states|usa|us)\b/.test(l);
   if (p.data.remoteOk && /remote|anywhere/.test(l)) return true;
   if (!l) return true;
-  return locs.some((x) => l.includes(x.toLowerCase()));
+  return locs.some((x) => l.includes(x));
 }
+
+// Locations that are clearly outside the US (used when searching "anywhere in the US").
+const NON_US =
+  /\b(canada|toronto|vancouver|montreal|ontario|uk|united kingdom|england|london|ireland|dublin|germany|berlin|munich|france|paris|netherlands|amsterdam|spain|madrid|barcelona|portugal|lisbon|poland|warsaw|india|bangalore|bengaluru|hyderabad|pune|mumbai|delhi|chennai|singapore|japan|tokyo|australia|sydney|melbourne|brazil|mexico|argentina|israel|tel aviv|emea|apac|latam|europe)\b/;
