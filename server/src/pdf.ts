@@ -26,13 +26,14 @@ interface Ctx {
   bold: PDFFont;
 }
 
-const MARGIN = 50;
+const MARGIN = 50; // left/right
+const MARGIN_Y = 40; // top/bottom: a little tighter so a full one-page resume fits
 const WIDTH = 612; // US Letter
 const HEIGHT = 792;
 
 function newPage(ctx: Ctx) {
   ctx.page = ctx.doc.addPage([WIDTH, HEIGHT]);
-  ctx.y = HEIGHT - MARGIN;
+  ctx.y = HEIGHT - MARGIN_Y;
 }
 
 function write(ctx: Ctx, text: string, opts: { size: number; bold?: boolean; indent?: number; gapAfter?: number; center?: boolean }) {
@@ -52,7 +53,7 @@ function write(ctx: Ctx, text: string, opts: { size: number; bold?: boolean; ind
   }
   if (line) lines.push(line);
   for (const l of lines) {
-    if (ctx.y - lineH < MARGIN) newPage(ctx);
+    if (ctx.y - lineH < MARGIN_Y) newPage(ctx);
     const x = opts.center
       ? (WIDTH - font.widthOfTextAtSize(l, opts.size)) / 2
       : MARGIN + indent;
@@ -68,7 +69,7 @@ export async function markdownToPdf(md: string, centerHeader = true, bodySize = 
   const ctx: Ctx = {
     doc,
     page: doc.addPage([WIDTH, HEIGHT]),
-    y: HEIGHT - MARGIN,
+    y: HEIGHT - MARGIN_Y,
     regular: await doc.embedFont(StandardFonts.Helvetica),
     bold: await doc.embedFont(StandardFonts.HelveticaBold),
   };
@@ -98,7 +99,7 @@ export async function markdownToPdf(md: string, centerHeader = true, bodySize = 
       write(ctx, stripMd(line.slice(4)), { size: 10.5, bold: true, gapAfter: 1 });
     } else if (/^\s*[-*] /.test(line)) {
       const text = stripMd(line.replace(/^\s*[-*] /, ""));
-      if (ctx.y - 13 < MARGIN) newPage(ctx);
+      if (ctx.y - 13 < MARGIN_Y) newPage(ctx);
       ctx.page.drawText("-", { x: MARGIN + 4, y: ctx.y - 10, size: 10, font: ctx.regular });
       write(ctx, text, { size: bodySize, indent: 14 });
     } else {
