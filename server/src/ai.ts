@@ -60,14 +60,12 @@ export async function scoreFit(profile: Profile, job: JobInput): Promise<FitResu
   return r;
 }
 
-export async function tailor(
-  profile: Profile,
-  job: JobInput,
-): Promise<{ resume_md: string; cover_letter: string }> {
-  const out = await ask(
-    "smart",
-    `You are an expert resume writer. ${HONESTY}`,
-    `${candidate(profile)}\n${jobText(job)}
+// Text that means the model left work for the user: brackets like "[one specific project...]", TODOs, "XX".
+const PLACEHOLDER = /\[[^\]\n]{6,}\]|\{\{|\bTODO\b|\bTBD\b|\bXX+\b|\binsert (a|an|your|the)\b|\byour (project|metric|example|name)\b/i;
+
+function tailorPrompt(profile: Profile, job: JobInput, feedback = ""): string {
+  const name = profile.data.name ?? "the candidate";
+  return `${candidate(profile)}\n${jobText(job)}
 
 Task 1: Rewrite the resume for this job.
 - Lead with the most relevant experience; reorder and rewrite bullets to mirror the job's keywords where they truthfully apply.
@@ -75,15 +73,45 @@ Task 1: Rewrite the resume for this job.
 - ATS-friendly markdown only: "# Name", a contact line, "## Section" headings, "- " bullets. No tables, columns or images.
 - One page for under 10 years of experience, otherwise max two.
 
-Task 2: Write a cover letter (250-350 words): a specific opening about this company, 2-3 short proof points mapped to their top requirements, a confident close. Tone: ${profile.data.tone ?? "warm, direct, professional"}. No cliches like "I am writing to express my interest". Plain text paragraphs, signed with the candidate's name.
-
+Task 2: Write a COMPLETE, READY-TO-SEND cover letter (330-420 words) that the candidate can submit without editing.
+- Start with "Dear <Company> Hiring Team," (or the hiring manager's name if the posting gives it). Do not include an address block or date; those are added separately.
+- Opening paragraph: what specifically draws ${name} to THIS role and company, using details from the job description.
+- Body: 2-3 paragraphs of evidence. Name the candidate's real projects, employers and results from the resume (project names, tools, numbers such as counts, metrics and scale) and tie each to a specific requirement of this job. Write in full prose, not bullet points.
+- If the job asks for something the resume doesn't show, lead with the closest real experience instead; never mention the gap and never invent it.
+- Closing paragraph: location/availability if relevant (from the preferences), links to GitHub/portfolio if present, and a confident call to action.
+- End with "Warm regards," on its own line and then "${name}" on the next line.
+- Tone: ${profile.data.tone ?? "warm, direct, professional"}. No cliches like "I am writing to express my interest".
+- ABSOLUTELY NO placeholders, brackets, template slots, TODOs or instructions to the candidate. Every sentence must be final text.
+${feedback}
 Return:
 <resume>...markdown...</resume>
-<cover_letter>...text...</cover_letter>`,
-    4000,
-  );
-  const resume_md = between(out, "resume");
-  const cover_letter = between(out, "cover_letter");
+<cover_letter>...plain text, paragraphs separated by blank lines...</cover_letter>`;
+}
+
+export async function tailor(
+  profile: Profile,
+  job: JobInput,
+): Promise<{ resume_md: string; cover_letter: string }> {
+  const system = `You are an expert resume and cover letter writer. ${HONESTY}`;
+  let out = await ask("smart", system, tailorPrompt(profile, job), 6000);
+  let resume_md = between(out, "resume");
+  let cover_letter = between(out, "cover_letter");
+  // One retry if anything came back unfinished (placeholders) or missing.
+  if (!resume_md || !cover_letter || PLACEHOLDER.test(cover_letter) || PLACEHOLDER.test(resume_md)) {
+    const bad = (cover_letter.match(PLACEHOLDER) ?? resume_md.match(PLACEHOLDER) ?? ["missing section"])[0];
+    out = await ask(
+      "smart",
+      system,
+      tailorPrompt(
+        profile,
+        job,
+        `\nIMPORTANT: a previous draft contained "${bad}". That is not acceptable. Replace every placeholder with real details from the resume and return both complete documents.\n`,
+      ),
+      6000,
+    );
+    resume_md = between(out, "resume") || resume_md;
+    cover_letter = between(out, "cover_letter") || cover_letter;
+  }
   if (!resume_md) throw new Error("Model did not return a resume");
   return { resume_md, cover_letter };
 }

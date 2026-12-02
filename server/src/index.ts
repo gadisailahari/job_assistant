@@ -282,7 +282,12 @@ async function sendPdf(id: number, kind: "resume" | "cover-letter", reply: Fasti
   const bytes =
     kind === "resume"
       ? await markdownToPdf(rows[0].resume_md ?? "")
-      : await textToPdf(rows[0].cover_letter ?? "");
+      : await textToPdf(rows[0].cover_letter ?? "", {
+          name: profile.data.name,
+          contact: [profile.data.location, profile.data.phone, profile.data.email, profile.data.linkedin?.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")]
+            .filter(Boolean)
+            .join(" | "),
+        });
   const name = kind === "resume" ? `${who}_Resume.pdf` : `${who}_Cover_Letter.pdf`;
   return reply
     .header("content-type", "application/pdf")

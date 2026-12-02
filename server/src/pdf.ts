@@ -63,7 +63,7 @@ function write(ctx: Ctx, text: string, opts: { size: number; bold?: boolean; ind
 }
 
 /** Render simple markdown (#, ##, ###, - bullets, paragraphs) to an ATS-friendly PDF. */
-export async function markdownToPdf(md: string, centerHeader = true): Promise<Uint8Array> {
+export async function markdownToPdf(md: string, centerHeader = true, bodySize = 10): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const ctx: Ctx = {
     doc,
@@ -73,12 +73,15 @@ export async function markdownToPdf(md: string, centerHeader = true): Promise<Ui
     bold: await doc.embedFont(StandardFonts.HelveticaBold),
   };
   let first = centerHeader;
+  let wrote = false;
   for (const raw of md.split("\n")) {
     const line = raw.trimEnd();
     if (!line.trim()) {
       ctx.y -= 4;
+      if (wrote) first = false; // the centered header ends at the first blank line
       continue;
     }
+    wrote = true;
     if (line.startsWith("# ")) {
       write(ctx, stripMd(line.slice(2)), { size: 18, bold: true, center: first, gapAfter: 2 });
     } else if (line.startsWith("## ")) {
@@ -97,21 +100,32 @@ export async function markdownToPdf(md: string, centerHeader = true): Promise<Ui
       const text = stripMd(line.replace(/^\s*[-*] /, ""));
       if (ctx.y - 13 < MARGIN) newPage(ctx);
       ctx.page.drawText("-", { x: MARGIN + 4, y: ctx.y - 10, size: 10, font: ctx.regular });
-      write(ctx, text, { size: 10, indent: 14 });
+      write(ctx, text, { size: bodySize, indent: 14 });
     } else {
       // Lines before the first "## " section (contact info) are centered under the name.
-      write(ctx, stripMd(line), { size: 10, center: first });
+      write(ctx, stripMd(line), { size: bodySize, center: first });
     }
     first = first && !line.startsWith("## ");
   }
   return doc.save();
 }
 
-export async function textToPdf(text: string): Promise<Uint8Array> {
-  // Cover letter: plain paragraphs, left aligned, a blank line between them.
+/** Cover letter: name + contact header, date, then the letter's paragraphs and sign-off as written. */
+export async function textToPdf(text: string, header?: { name?: string; contact?: string }): Promise<Uint8Array> {
+  const date = new Date().toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+    timeZone: process.env.TZ_DISPLAY ?? "America/Chicago",
+  });
+  const head = header?.name ? `# ${header.name}\n${header.contact ?? ""}\n\n` : "";
+  // Keep the model's paragraphs and line breaks (e.g. "Warm regards,\nName"); drop stray markdown markers.
   const body = text
-    .split(/\n{2,}/)
-    .map((p) => p.replace(/\n/g, " ").replace(/^[-*#] /, ""))
-    .join("\n\n\n");
-  return markdownToPdf(body, false);
+    .replace(/\r/g, "")
+    .split("\n")
+    .map((l) => l.replace(/^#+\s*/, "").replace(/^\*\*(.+)\*\*$/, "$1"))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/\n\n/g, "\n\n\n");
+  return markdownToPdf(`${head}${date}\n\n\n${body}`, Boolean(head), 11);
 }
