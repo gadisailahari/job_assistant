@@ -79,6 +79,10 @@ async function init() {
   const box = $<HTMLInputElement>("autoFill");
   box.checked = autoFill !== false;
   box.addEventListener("change", () => chrome.storage.local.set({ autoFill: box.checked }));
+  const { autoTailor } = await chrome.storage.local.get("autoTailor");
+  const tbox = $<HTMLInputElement>("autoTailor");
+  tbox.checked = autoTailor !== false;
+  tbox.addEventListener("change", () => chrome.storage.local.set({ autoTailor: tbox.checked }));
   $("serverUrl").value = s.serverUrl;
   $("apiKey").value = s.apiKey;
   if (s.serverUrl && s.apiKey) {

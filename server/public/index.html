@@ -374,6 +374,8 @@
             a.applied_at ? `Applied ${fmtDate(a.applied_at)}` : `Tailored ${fmtDate(a.created_at)}`,
             a.follow_up_by && a.status === "Applied" ? ` · follow up ${fmtDate(a.follow_up_by)} ` : "",
             followDue && h("span", { class: "pill due" }, "Follow-up due"),
+            a.ats_score != null && h("span", { class: "pill", style: "background:var(--brand-soft);color:var(--brand);margin-left:6px" },
+              `ATS ${a.ats_score}%` + (a.verdict ? ` · recruiter: ${a.verdict}` : "")),
           ),
           h("div", { class: "actions" },
             sel,

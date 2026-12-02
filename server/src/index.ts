@@ -185,24 +185,60 @@ app.post("/analyze", async (req) => {
 });
 
 /** Tailor resume + cover letter for a job and create an application record. */
-app.post<{ Params: { id: string } }>("/jobs/:id/apply", async (req, reply) => {
-  const job = await getJob(Number(req.params.id));
-  if (!job) return reply.code(404).send({ error: "job not found" });
+async function createApplication(job: Awaited<ReturnType<typeof getJob>> & {}) {
   const profile = await getProfile();
-  const { resume_md, cover_letter } = await tailor(profile, job);
+  const t = await tailor(profile, job);
   const { rows } = await pool.query(
-    `insert into applications (job_id, company, title, url, resume_md, cover_letter)
-     values ($1,$2,$3,$4,$5,$6) returning *`,
-    [job.id, job.company, job.title, job.url, resume_md, cover_letter],
+    `insert into applications (job_id, company, title, url, resume_md, cover_letter, ats_score, review)
+     values ($1,$2,$3,$4,$5,$6,$7,$8) returning *`,
+    [job.id, job.company, job.title, job.url, t.resume_md, t.cover_letter, t.ats_score, JSON.stringify(t.review)],
   );
   await pool.query("update jobs set status = 'saved' where id = $1 and status = 'new'", [job.id]);
   return rows[0];
+}
+
+/** Tailor resume + cover letter for a job and create an application record. */
+app.post<{ Params: { id: string } }>("/jobs/:id/apply", async (req, reply) => {
+  const job = await getJob(Number(req.params.id));
+  if (!job) return reply.code(404).send({ error: "job not found" });
+  return createApplication(job);
+});
+
+/**
+ * Used by the extension while you apply: given the job you're applying to (from the page),
+ * reuse its tailored application if one exists, otherwise tailor one now.
+ */
+app.post("/apply-from-page", async (req) => {
+  const b = z
+    .object({
+      url: z.string(),
+      company: z.string().default("Unknown"),
+      title: z.string().default("Unknown role"),
+      location: z.string().optional(),
+      description: z.string().min(200),
+    })
+    .parse(req.body);
+  const profile = await getProfile();
+  if (!profile.resume_md.trim()) throw new Error("Add your resume in Luna's profile first.");
+  const base = b.url.split(/[?#]/)[0].replace(/\/(apply|application)\/?$/, "").replace(/\/+$/, "");
+  const existing = await pool.query(
+    `select a.* from applications a left join jobs j on j.id = a.job_id
+     where rtrim(split_part(coalesce(a.url, j.url, ''), '?', 1), '/') = $1
+        or (lower(a.company) = lower($2) and lower(a.title) = lower($3) and a.created_at > now() - interval '30 days')
+     order by a.created_at desc limit 1`,
+    [base, b.company, b.title],
+  );
+  if (existing.rows[0]) return { ...existing.rows[0], reused: true };
+  const { id } = await upsertJob({ ...b, url: base, source: "manual", external_id: base });
+  const job = await getJob(id);
+  return { ...(await createApplication(job!)), reused: false };
 });
 
 // --- Applications -------------------------------------------------------------------
 app.get("/applications", async () =>
   (await pool.query(
     `select a.id, a.job_id, a.company, a.title, a.url, a.status, a.applied_at, a.follow_up_by, a.notes, a.created_at,
+            a.ats_score, a.review->>'verdict' as verdict,
             j.fit_score, j.location, j.salary
      from applications a left join jobs j on j.id = a.job_id
      order by a.created_at desc`,

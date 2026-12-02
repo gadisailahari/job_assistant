@@ -119,6 +119,10 @@ action("analyze", "Analyzing…", async () => {
 action("tailor", "Writing (about 30s)…", async () => {
   if (!jobId) throw new Error("Analyze the job first.");
   app = await api(`/jobs/${jobId}/apply`, "POST");
+  const a = app as any;
+  if (a?.ats_score != null) {
+    $("summary").textContent = `${$("summary").textContent} · Tailored: ATS keyword match ${a.ats_score}%, recruiter verdict: ${a.review?.verdict ?? "n/a"}`;
+  }
   input("coverText").value = app!.cover_letter;
   $("app").hidden = false;
 });

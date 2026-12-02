@@ -1,7 +1,54 @@
 // Runs on every page (and inside iframes, where many application forms live).
 // When it sees a job application form, it shows a "🌙 Autofill with Luna" button and,
 // if auto mode is on, fills the form by itself. It never submits anything.
-import { autofill, type FillData } from "../lib/page";
+import { autofill, extractJob, type FillData } from "../lib/page";
+
+interface SeenJob {
+  url: string;
+  title: string;
+  company: string;
+  location: string;
+  description: string;
+}
+
+/** Most job pages (LinkedIn, Indeed, Greenhouse, Lever, Workday...) embed a schema.org JobPosting. */
+function jobFromJsonLd(): SeenJob | null {
+  const strip = (h: string) =>
+    h.replace(/<(br|\/p|\/li|\/h\d)[^>]*>/gi, "\n").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  for (const el of Array.from(document.querySelectorAll('script[type="application/ld+json"]'))) {
+    try {
+      const raw = JSON.parse(el.textContent || "null");
+      const items = ([] as any[]).concat(raw?.["@graph"] ?? raw);
+      const jp = items.find((x) => x && ([] as string[]).concat(x["@type"]).includes("JobPosting"));
+      if (!jp?.description) continue;
+      const loc = ([] as any[]).concat(jp.jobLocation ?? [])[0]?.address ?? {};
+      return {
+        url: location.href,
+        title: String(jp.title ?? document.title),
+        company: String(jp.hiringOrganization?.name ?? ""),
+        location: [loc.addressLocality, loc.addressRegion].filter(Boolean).join(", ") || (jp.jobLocationType === "TELECOMMUTE" ? "Remote" : ""),
+        description: strip(String(jp.description)).slice(0, 20000),
+      };
+    } catch {
+      /* not JSON we understand */
+    }
+  }
+  return null;
+}
+
+const JD_WORDS = /responsibilit|qualification|requirements|what you.ll do|what you will do|about the role|who you are|you will|minimum qualifications/i;
+
+/** The job described on this page, if it is a job posting (or an application page that shows the posting). */
+function jobOnPage(): SeenJob | null {
+  const ld = jobFromJsonLd();
+  if (ld && ld.description.length > 200) return ld;
+  const j = extractJob();
+  if (j.description.length > 1200 && JD_WORDS.test(j.description)) {
+    return { url: location.href, title: j.title, company: j.company, location: j.location, description: j.description };
+  }
+  return null;
+}
 
 const SIGNALS =
   /first name|last name|full name|legal name|e-?mail|phone|mobile|resume|\bcv\b|cover letter|linkedin|github|portfolio|work authori|sponsor|veteran|disabilit|gender|how did you hear|salary expectation|notice period|years of experience/i;
@@ -11,41 +58,71 @@ export default defineContentScript({
   allFrames: true,
   runAt: "document_idle",
   async main() {
-    const s = await chrome.storage.local.get(["serverUrl", "apiKey", "autoFill"]);
+    const s = await chrome.storage.local.get(["serverUrl", "apiKey", "autoFill", "autoTailor"]);
     const serverUrl = String(s.serverUrl ?? "");
     if (!serverUrl || !s.apiKey) return; // not connected yet
     if (location.href.startsWith(serverUrl)) return; // Luna's own dashboard
     const auto = s.autoFill !== false; // on by default
+    const autoTailor = s.autoTailor !== false; // on by default
+
+    // Remember job descriptions as you browse, so the application form (often on another
+    // page or site) can be matched with a resume tailored to that exact job.
+    let reportedJobUrl = "";
+    function reportJob() {
+      if (window !== window.top) return;
+      const job = jobOnPage();
+      if (job && job.url !== reportedJobUrl) {
+        reportedJobUrl = job.url;
+        chrome.runtime.sendMessage({ type: "luna:job-seen", job }).catch(() => {});
+      }
+    }
 
     let ui: ReturnType<typeof makeButton> | null = null;
     let lastSignature = "";
     let filling = false;
     let dismissed = false;
 
+    let tailoredFor = "";
+
     async function fill(manual: boolean) {
       if (filling) return;
       filling = true;
       ui?.set("Filling…", "busy");
       try {
-        const res = await chrome.runtime.sendMessage({
-          type: "luna:fill-data",
-          url: location.href,
-          fresh: manual,
-        });
+        // 1) Fill your details and answers right away (tailored files too, if they already exist).
+        const res = await chrome.runtime.sendMessage({ type: "luna:fill-data", url: location.href, fresh: manual });
         if (!res?.ok) throw new Error(res?.error || "Couldn't reach Luna");
         const r = await autofill(res.data as FillData);
-        const parts = [`${r.filled + r.choices} fields`];
+        lastSignature = signature();
+        const fields = r.filled + r.choices;
+
+        // 2) No resume tailored for this job yet: tailor one now and attach it.
+        const hasFileInput = !!document.querySelector('input[type="file"]');
+        if (res.resumeKind !== "tailored" && autoTailor && hasFileInput && tailoredFor !== location.href) {
+          tailoredFor = location.href;
+          ui?.set("Tailoring your resume & cover letter for this job (about a minute)…", "busy");
+          const t = await chrome.runtime.sendMessage({ type: "luna:tailor", url: location.href, job: jobOnPage() });
+          if (t?.ok) {
+            const r2 = await autofill(t.data as FillData);
+            const ats = t.ats != null ? ` · ATS ${t.ats}%` : "";
+            ui?.set(`✓ ${fields + r2.filled + r2.choices} fields + tailored resume & cover letter${ats}. Review, then submit`, "done");
+            return;
+          }
+          ui?.set(`✓ Filled ${fields} fields + master resume. ${t?.error ?? ""}`.slice(0, 140), "done");
+          return;
+        }
+        const parts = [`${fields} fields`];
         if (r.files) parts.push(res.resumeKind === "tailored" ? "tailored resume" : "resume");
         ui?.set(`✓ Filled ${parts.join(" + ")}. Review, then submit`, "done");
-        lastSignature = signature();
       } catch (e) {
-        ui?.set((e as Error).message.slice(0, 80), "error");
+        ui?.set((e as Error).message.slice(0, 100), "error");
       } finally {
         filling = false;
       }
     }
 
     function check() {
+      reportJob();
       if (dismissed || filling) return;
       const info = detectForm();
       if (!info.isForm) return;

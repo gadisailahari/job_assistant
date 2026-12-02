@@ -63,6 +63,9 @@ create table if not exists applications (
   notes text,
   created_at timestamptz not null default now()
 );
+
+alter table applications add column if not exists ats_score int;
+alter table applications add column if not exists review jsonb;
 `;
 
 export async function migrate() {
