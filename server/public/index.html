@@ -141,7 +141,8 @@
   const KEY = "jobAssistantKey";
   const TOKEN = "jobAssistantSession";
   const STATUSES = ["To apply", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"];
-  let apiKey = localStorage.getItem(KEY) || "";
+  localStorage.removeItem(KEY); // the master key is kept for this tab only
+  let apiKey = sessionStorage.getItem(KEY) || "";
   let session = localStorage.getItem(TOKEN) || "";
   let minScore = Number(localStorage.getItem("minScore") || 7);
   let statusFilter = "Active";
@@ -154,6 +155,7 @@
       if (v == null || v === false) continue;
       if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
       else if (k === "class") el.className = v;
+      else if (k === "href" && !/^https?:\/\//i.test(v)) continue; // job links come from outside: web addresses only
       else el.setAttribute(k, v === true ? "" : v);
     }
     for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : String(k));
@@ -212,7 +214,7 @@
     await Promise.all([loadStats(), loadMatches()]);
   }
   function signOut(msg) {
-    localStorage.removeItem(TOKEN); localStorage.removeItem(KEY);
+    localStorage.removeItem(TOKEN); sessionStorage.removeItem(KEY);
     session = ""; apiKey = "";
     showLogin(msg);
   }
@@ -236,7 +238,7 @@
   });
   $("keyBtn").onclick = async () => {
     session = ""; apiKey = $("keyInput").value.trim();
-    try { await json("/stats"); localStorage.setItem(KEY, apiKey); start(); }
+    try { await json("/stats"); sessionStorage.setItem(KEY, apiKey); start(); }
     catch (e) { if (e.message !== "unauthorized") $("loginErr").textContent = e.message; }
   };
   $("logout").onclick = () => signOut();
