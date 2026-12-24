@@ -213,7 +213,7 @@ action("loadMatches", "Loading…", async () => {
       ? jobs.slice(0, 30).map((j) => {
           const li = document.createElement("li");
           const a = document.createElement("a");
-          a.href = j.url;
+          if (/^https?:\/\//i.test(j.url ?? "")) a.href = j.url; // job links come from outside: web addresses only
           a.target = "_blank";
           a.textContent = `${j.fit_score}/10 · ${j.title} @ ${j.company}`;
           li.append(a, document.createElement("br"), `${j.location ?? ""} — ${j.fit_summary ?? ""}`);
