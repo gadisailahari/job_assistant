@@ -1,5 +1,5 @@
 import cors from "@fastify/cors";
-import Fastify, { type FastifyReply } from "fastify";
+import Fastify, { type FastifyReply, type FastifyRequest } from "fastify";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
@@ -9,9 +9,40 @@ import { describeAi } from "./llm.js";
 import { markdownToPdf, textToPdf } from "./pdf.js";
 import { getJob, getProfile, saveFit, saveProfile, upsertJob } from "./store.js";
 
-// trustProxy: Railway sits in front, so req.ip comes from X-Forwarded-For.
-const app = Fastify({ logger: true, bodyLimit: 2 * 1024 * 1024, trustProxy: true });
-await app.register(cors, { origin: true });
+const app = Fastify({ logger: true, bodyLimit: 1024 * 1024 });
+// Railway's proxy sets X-Real-IP itself. X-Forwarded-For can be typed in by the caller to dodge the login limit.
+const clientIp = (req: FastifyRequest) => String(req.headers["x-real-ip"] ?? "").trim() || req.ip;
+// Only the Luna extension may call from another origin; the dashboard is served from this one.
+await app.register(cors, { origin: [/^chrome-extension:\/\/[a-p]{32}$/], methods: ["GET", "POST", "PUT", "PATCH", "DELETE"] });
+
+const DASHBOARD_HTML = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+const scriptHashes = [...DASHBOARD_HTML.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+  .map((m) => `'sha256-${createHash("sha256").update(m[1]!).digest("base64")}'`).join(" ");
+const CSP = `default-src 'self'; script-src ${scriptHashes}; style-src 'unsafe-inline'; img-src 'self' data: blob:; object-src 'self' blob:; frame-src blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+app.addHook("onSend", async (_req, reply) => {
+  reply.headers({
+    "content-security-policy": CSP,
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "no-referrer",
+    "strict-transport-security": "max-age=31536000",
+    "x-robots-tag": "noindex, nofollow",
+    "cache-control": "no-store",
+  });
+});
+
+/** Remove control characters from every piece of text that arrives. */
+function clean(v: unknown, depth = 0): unknown {
+  if (depth > 12) throw Object.assign(new Error("Input is nested too deeply"), { statusCode: 400 });
+  // eslint-disable-next-line no-control-regex
+  if (typeof v === "string") return v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "");
+  if (Array.isArray(v)) return v.map((x) => clean(x, depth + 1));
+  if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [clean(k), clean(x, depth + 1)]));
+  return v;
+}
+app.addHook("preValidation", async (req) => { req.body = clean(req.body); });
+const text = (max: number) => z.string().max(max);
+const webUrl = text(2000).regex(/^https?:\/\//i, "must be a web address"); // no javascript: links
 
 // --- Auth: every route except /health needs the x-api-key header -------------
 const API_KEY = process.env.APP_API_KEY ?? "";
@@ -23,20 +54,23 @@ const sha = (v: string) => createHash("sha256").update(v).digest();
 const keyHash = sha(API_KEY);
 const same = (a: string, bHash: Buffer) => timingSafeEqual(sha(a), bHash);
 
-// --- Dashboard login: DASHBOARD_USER + DASHBOARD_PASSWORD -> signed session token (30 days) ---
+// --- Dashboard login: DASHBOARD_USER + DASHBOARD_PASSWORD -> signed session token (7 days) ---
 const DASH_USER = process.env.DASHBOARD_USER ?? "";
 const DASH_PASS = process.env.DASHBOARD_PASSWORD ?? "";
-const SESSION_DAYS = 30;
-const sign = (payload: string) => createHmac("sha256", API_KEY).update(payload).digest("base64url");
+const SESSION_DAYS = 7;
+// The username and password are part of the signing key, so changing either one signs everyone out.
+const sessionKey = createHmac("sha256", API_KEY).update(`luna-session\0${DASH_USER}\0${DASH_PASS}`).digest();
+const sign = (payload: string) => createHmac("sha256", sessionKey).update(payload).digest("base64url");
 function makeToken(user: string): string {
   const payload = Buffer.from(JSON.stringify({ u: user, exp: Date.now() + SESSION_DAYS * 864e5 })).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
 function validToken(token: string): boolean {
-  const [payload, sig] = token.split(".");
+  if (!DASH_USER || !DASH_PASS) return false;
+  const [payload, sig] = token.slice(0, 500).split(".");
   if (!payload || !sig) return false;
   const expected = sign(payload);
-  if (sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return false;
+  if (!same(sig, sha(expected))) return false;
   try {
     const { exp } = JSON.parse(Buffer.from(payload, "base64url").toString());
     return typeof exp === "number" && exp > Date.now();
@@ -59,12 +93,13 @@ app.addHook("onRequest", async (req, reply) => {
 });
 
 app.post("/login", async (req, reply) => {
-  const ip = req.ip;
+  const ip = clientIp(req);
+  if (failures.size > 10_000) for (const [k, v] of failures) if (v.until < Date.now()) failures.delete(k);
   const f = failures.get(ip);
   if (f && f.until > Date.now()) {
     return reply.code(429).send({ error: "Too many wrong attempts. Try again in 15 minutes." });
   }
-  const b = z.object({ username: z.string(), password: z.string() }).parse(req.body);
+  const b = z.object({ username: text(200), password: text(200) }).parse(req.body);
   if (!DASH_USER || !DASH_PASS) {
     return reply.code(400).send({ error: "Login isn't set up: add DASHBOARD_USER and DASHBOARD_PASSWORD in Railway." });
   }
@@ -84,10 +119,9 @@ app.post("/login", async (req, reply) => {
 app.get("/health", async () => ({ ok: true }));
 
 // --- Web dashboard (static page; it asks for your APP_API_KEY and sends it on every call) ---
-const DASHBOARD = new URL("../public/index.html", import.meta.url);
 app.get("/", async (_req, reply) => reply.redirect("/app"));
 app.get("/app", async (_req, reply) =>
-  reply.header("content-type", "text/html; charset=utf-8").header("cache-control", "no-cache").send(readFileSync(DASHBOARD)),
+  reply.header("content-type", "text/html; charset=utf-8").send(DASHBOARD_HTML),
 );
 
 app.get("/stats", async () => {
@@ -118,7 +152,7 @@ app.get("/profile/resume.pdf", async (_req, reply) => {
 });
 app.put("/profile", async (req) => {
   const body = z
-    .object({ data: z.record(z.any()).optional(), resume_md: z.string().optional() })
+    .object({ data: z.record(z.any()).optional(), resume_md: text(100_000).optional() })
     .parse(req.body);
   return saveProfile(body);
 });
@@ -127,7 +161,7 @@ app.put("/profile", async (req) => {
 app.get("/companies", async () => (await pool.query("select * from companies order by name")).rows);
 app.post("/companies", async (req) => {
   const b = z
-    .object({ name: z.string().min(1), ats: z.enum(["greenhouse", "lever", "ashby"]), board_token: z.string().min(1) })
+    .object({ name: text(200).min(1), ats: z.enum(["greenhouse", "lever", "ashby"]), board_token: text(200).regex(/^[\w.-]+$/) })
     .parse(req.body);
   const { rows } = await pool.query(
     `insert into companies (name, ats, board_token) values ($1,$2,$3)
@@ -168,11 +202,11 @@ app.patch<{ Params: { id: string } }>("/jobs/:id", async (req) => {
 app.post("/analyze", async (req) => {
   const b = z
     .object({
-      url: z.string(),
-      company: z.string().default("Unknown"),
-      title: z.string().default("Unknown role"),
-      location: z.string().optional(),
-      description: z.string().min(50),
+      url: webUrl,
+      company: text(300).default("Unknown"),
+      title: text(300).default("Unknown role"),
+      location: text(300).optional(),
+      description: text(200_000).min(50),
     })
     .parse(req.body);
   const profile = await getProfile();
@@ -211,11 +245,11 @@ app.post<{ Params: { id: string } }>("/jobs/:id/apply", async (req, reply) => {
 app.post("/apply-from-page", async (req) => {
   const b = z
     .object({
-      url: z.string(),
-      company: z.string().default("Unknown"),
-      title: z.string().default("Unknown role"),
-      location: z.string().optional(),
-      description: z.string().min(200),
+      url: webUrl,
+      company: text(300).default("Unknown"),
+      title: text(300).default("Unknown role"),
+      location: text(300).optional(),
+      description: text(200_000).min(200),
     })
     .parse(req.body);
   const profile = await getProfile();
@@ -271,9 +305,9 @@ app.patch<{ Params: { id: string } }>("/applications/:id", async (req) => {
   const b = z
     .object({
       status: z.enum(["To apply", "Applied", "Interviewing", "Offer", "Rejected", "Withdrawn"]).optional(),
-      notes: z.string().optional(),
-      resume_md: z.string().optional(),
-      cover_letter: z.string().optional(),
+      notes: text(20_000).optional(),
+      resume_md: text(100_000).optional(),
+      cover_letter: text(50_000).optional(),
     })
     .parse(req.body);
   const id = Number(req.params.id);
@@ -296,7 +330,7 @@ app.patch<{ Params: { id: string } }>("/applications/:id", async (req) => {
 
 /** Draft answers to the free-text questions found on an application form. */
 app.post<{ Params: { id: string } }>("/applications/:id/answers", async (req, reply) => {
-  const b = z.object({ questions: z.array(z.string()).min(1).max(30) }).parse(req.body);
+  const b = z.object({ questions: z.array(text(2000)).min(1).max(30) }).parse(req.body);
   const { rows } = await pool.query("select * from applications where id = $1", [Number(req.params.id)]);
   if (!rows[0]) return reply.code(404).send({ error: "not found" });
   const job = rows[0].job_id ? await getJob(rows[0].job_id) : undefined;
@@ -338,10 +372,13 @@ app.get<{ Params: { id: string } }>("/applications/:id/cover-letter.pdf", (req, 
 );
 
 // --- Start ------------------------------------------------------------------------
-app.setErrorHandler((err: unknown, _req, reply) => {
+app.setErrorHandler((err: unknown, req, reply) => {
   if (err instanceof z.ZodError) return reply.code(400).send({ error: err.issues });
   const e = err as { statusCode?: number; message?: string };
-  reply.code(e.statusCode ?? 500).send({ error: e.message ?? String(err) });
+  req.log.error(err);
+  // Only someone already signed in gets the detail (it is your own app, and AI errors are useful to see).
+  const open = ["/", "/app", "/login", "/health"].includes(req.url.split("?")[0]!);
+  reply.code(e.statusCode ?? 500).send({ error: open ? "Something went wrong. Please try again." : (e.message ?? String(err)) });
 });
 
 await migrate();
